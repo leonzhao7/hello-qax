@@ -1,0 +1,30 @@
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
+import { AppShell } from "@/components/layout/AppShell"
+import { ThemeProvider } from "@/hooks/useTheme"
+import { ToastProvider } from "@/components/ui/toast"
+import Dashboard from "@/pages/Dashboard"
+import ComponentsPage from "@/pages/ComponentsPage"
+import VulnerabilitiesPage from "@/pages/VulnerabilitiesPage"
+import ApplicationsPage from "@/pages/ApplicationsPage"
+import NotFound from "@/pages/NotFound"
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <ToastProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route index element={<Dashboard />} />
+              <Route path="/components" element={<ComponentsPage />} />
+              <Route path="/vulnerabilities" element={<VulnerabilitiesPage />} />
+              <Route path="/applications" element={<ApplicationsPage />} />
+              <Route path="/404" element={<NotFound />} />
+              <Route path="*" element={<Navigate to="/404" replace />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </ToastProvider>
+    </ThemeProvider>
+  )
+}
