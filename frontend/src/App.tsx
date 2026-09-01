@@ -7,6 +7,7 @@ import ComponentsPage from "@/pages/ComponentsPage"
 import VulnerabilitiesPage from "@/pages/VulnerabilitiesPage"
 import ApplicationsPage from "@/pages/ApplicationsPage"
 import NotFound from "@/pages/NotFound"
+import SettingsPage from "@/pages/SettingsPage"
 
 export default function App() {
   return (
@@ -19,6 +20,7 @@ export default function App() {
               <Route path="/components" element={<ComponentsPage />} />
               <Route path="/vulnerabilities" element={<VulnerabilitiesPage />} />
               <Route path="/applications" element={<ApplicationsPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
               <Route path="/404" element={<NotFound />} />
               <Route path="*" element={<Navigate to="/404" replace />} />
             </Route>

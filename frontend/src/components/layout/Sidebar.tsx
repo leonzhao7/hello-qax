@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom"
-import { AppWindow, Boxes, LayoutDashboard, Radar, ShieldAlert } from "lucide-react"
+import { AppWindow, Boxes, LayoutDashboard, Radar, Settings, ShieldAlert } from "lucide-react"
 import { SEVERITY_DIST } from "@/data/mock"
 import { cn } from "@/lib/utils"
 
@@ -8,6 +8,7 @@ export const NAV_ITEMS = [
   { to: "/components", label: "组件库", en: "Components", icon: Boxes },
   { to: "/vulnerabilities", label: "漏洞库", en: "Vulnerabilities", icon: ShieldAlert, badge: SEVERITY_DIST[0].count },
   { to: "/applications", label: "应用管理", en: "Applications", icon: AppWindow },
+  { to: "/settings", label: "系统配置", en: "Settings", icon: Settings },
 ]
 
 export function Sidebar() {

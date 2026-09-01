@@ -14,6 +14,12 @@ export default defineConfig({
     host: true,
     port: 5173,
     allowedHosts: [".monkeycode-ai.online"],
+    proxy: {
+      "/api": {
+        target: "http://localhost:9528",
+        changeOrigin: true,
+      },
+    },
   },
   build: {
     rollupOptions: {

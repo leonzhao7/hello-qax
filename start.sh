@@ -13,6 +13,7 @@ ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FRONTEND_DIR="$PROJECT_ROOT/frontend"
+BACKEND_DIR="$PROJECT_ROOT/backend"
 
 echo "🚀 Starting Hello-QAX Development Environment"
 echo "================================================"
@@ -35,9 +36,19 @@ cleanup() {
 
 trap cleanup SIGINT SIGTERM
 
-# Wait for backend to be ready
+# Start backend API server
+echo "🔧 Starting Go backend server on :9528..."
+cd "$BACKEND_DIR"
+PORT=9528 DB_PATH="$PROJECT_ROOT/backend/security.db" go run ./cmd/server &
+BACKEND_PID=$!
+cd "$PROJECT_ROOT"
+
+# Wait briefly for backend startup before launching the frontend.
 echo "⏳ Waiting for backend to start..."
-sleep 3
+for i in {1..30}; do
+  if curl -fsS http://localhost:9528/health >/dev/null 2>&1; then break; fi
+  sleep 0.2
+done
 
 # Start frontend dev server
 echo "🎨 Starting frontend dev server on :9527..."
