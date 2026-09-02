@@ -203,7 +203,7 @@ func (s *Store) SearchProjects(q url.Values) (Page, error) {
 		return p, err
 	}
 	a := append(args, p.Limit, p.Offset)
-	rows, err := s.DB.Query("SELECT p.id,p.external_id,p.provider,p.name,p.description,p.repository,p.raw_json,p.created_at,p.updated_at FROM projects p WHERE "+strings.Join(where, " AND ")+" ORDER BY p.name LIMIT ? OFFSET ?", a...)
+	rows, err := s.DB.Query("SELECT p.id,p.external_id,p.provider,p.name,p.creator,p.description,p.repository,p.raw_json,p.created_at,p.updated_at FROM projects p WHERE "+strings.Join(where, " AND ")+" ORDER BY p.created_at DESC,p.id DESC LIMIT ? OFFSET ?", a...)
 	if err != nil {
 		return p, err
 	}
@@ -211,7 +211,7 @@ func (s *Store) SearchProjects(q url.Values) (Page, error) {
 	for rows.Next() {
 		var pjt Project
 		var raw, created, updated string
-		if err := rows.Scan(&pjt.ID, &pjt.ExternalID, &pjt.Provider, &pjt.Name, &pjt.Description, &pjt.Repository, &raw, &created, &updated); err != nil {
+		if err := rows.Scan(&pjt.ID, &pjt.ExternalID, &pjt.Provider, &pjt.Name, &pjt.Creator, &pjt.Description, &pjt.Repository, &raw, &created, &updated); err != nil {
 			return p, err
 		}
 		_ = json.Unmarshal([]byte(raw), &pjt.Raw)
@@ -301,7 +301,7 @@ func (s *Store) GetComponent(id int64) (Component, error) {
 func (s *Store) GetProject(id int64) (Project, error) {
 	var p Project
 	var raw, created, updated string
-	err := s.DB.QueryRow(`SELECT id,external_id,provider,name,description,repository,raw_json,created_at,updated_at FROM projects WHERE id=?`, id).Scan(&p.ID, &p.ExternalID, &p.Provider, &p.Name, &p.Description, &p.Repository, &raw, &created, &updated)
+	err := s.DB.QueryRow(`SELECT id,external_id,provider,name,creator,description,repository,raw_json,created_at,updated_at FROM projects WHERE id=?`, id).Scan(&p.ID, &p.ExternalID, &p.Provider, &p.Name, &p.Creator, &p.Description, &p.Repository, &raw, &created, &updated)
 	if err != nil {
 		return p, err
 	}

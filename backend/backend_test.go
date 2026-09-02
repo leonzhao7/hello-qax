@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -74,6 +75,56 @@ func TestSyncAndSearch(t *testing.T) {
 	}
 	if projects.Total != 1 || len(projects.Items.([]Project)[0].Components) != 1 {
 		t.Fatal("project component relation missing")
+	}
+}
+
+func TestSyncSubjects(t *testing.T) {
+	store, err := OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.SaveProvider(ProviderConfig{Name: "subject-provider", BaseURL: "http://provider"}); err != nil {
+		t.Fatal(err)
+	}
+
+	sync := NewSyncService(store)
+	sync.NewClient = func(cfg ProviderConfig) *HTTPClient {
+		client := NewHTTPClient(cfg)
+		client.Client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodPost || r.URL.Path != "/api/subject/list" || r.URL.RawQuery != "page=0&size=10&sort=createTime,id,desc" {
+				t.Fatalf("unexpected subject request: %s %s?%s", r.Method, r.URL.Path, r.URL.RawQuery)
+			}
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatalf("decode subject request: %v", err)
+			}
+			if body["searchMode"] != "QUICK" {
+				t.Fatalf("unexpected subject request body: %#v", body)
+			}
+			payload := `{"code":1,"message":"SUCCESS","data":{"pageIndex":0,"pageSize":10,"total":1,"content":[{"id":458,"uuid":"12345678-abde-faeg-qetg-qetgqetgqetg","creator":"admin","name":"test-subject","createTime":"2025-1029 16:01:22"}]}}`
+			return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(bytes.NewBufferString(payload)), Header: make(http.Header)}, nil
+		})
+		return client
+	}
+
+	count, err := sync.SyncSubjects(context.Background(), "subject-provider")
+	if err != nil || count != 1 {
+		t.Fatalf("subject sync failed: count=%d err=%v", count, err)
+	}
+	page, err := store.SearchProjects(url.Values{"limit": []string{"10"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects := page.Items.([]Project)
+	if page.Total != 1 || len(projects) != 1 {
+		t.Fatalf("unexpected subject projects: %+v", page)
+	}
+	if projects[0].ExternalID != "12345678-abde-faeg-qetg-qetgqetgqetg" || projects[0].Creator != "admin" || projects[0].Name != "test-subject" {
+		t.Fatalf("subject fields not persisted: %+v", projects[0])
+	}
+	if projects[0].CreatedAt.In(time.FixedZone("Asia/Shanghai", 8*60*60)).Format("2006-01-02 15:04:05") != "2025-10-29 16:01:22" {
+		t.Fatalf("subject create time not persisted: %s", projects[0].CreatedAt)
 	}
 }
 

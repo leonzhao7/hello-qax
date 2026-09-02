@@ -43,6 +43,7 @@ type Project struct {
 	ExternalID  string      `json:"external_id"`
 	Provider    string      `json:"provider"`
 	Name        string      `json:"name"`
+	Creator     string      `json:"creator,omitempty"`
 	Description string      `json:"description,omitempty"`
 	Repository  string      `json:"repository,omitempty"`
 	Raw         any         `json:"raw,omitempty"`

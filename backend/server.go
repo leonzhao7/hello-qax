@@ -226,6 +226,9 @@ func (s *Server) syncAll(w http.ResponseWriter, r *http.Request) {
 		case "projects", "project":
 			n, err = s.Sync.SyncProjects(r.Context(), req.Provider)
 			result.Projects = n
+		case "subjects", "subject", "applications", "application":
+			n, err = s.Sync.SyncSubjects(r.Context(), req.Provider)
+			result.Projects = n
 		default:
 			writeError(w, 400, errors.New("unknown resource: "+resource))
 			return
@@ -253,6 +256,8 @@ func (s *Server) syncResource(w http.ResponseWriter, r *http.Request) {
 		n, err = s.Sync.SyncComponents(r.Context(), provider)
 	case "projects", "project":
 		n, err = s.Sync.SyncProjects(r.Context(), provider)
+	case "subjects", "subject", "applications", "application":
+		n, err = s.Sync.SyncSubjects(r.Context(), provider)
 	case "all":
 		var result SyncResult
 		result, err = s.Sync.SyncAll(r.Context(), provider)
@@ -364,7 +369,7 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request) {
 		if items, ok := p.Items.([]Project); ok {
 			summary := make([]map[string]any, 0, len(items))
 			for _, project := range items {
-				summary = append(summary, map[string]any{"id": project.ID, "external_id": project.ExternalID, "provider": project.Provider, "name": project.Name, "repository": project.Repository, "component_count": len(project.Components)})
+				summary = append(summary, map[string]any{"id": project.ID, "external_id": project.ExternalID, "provider": project.Provider, "name": project.Name, "creator": project.Creator, "created_at": project.CreatedAt, "repository": project.Repository, "component_count": len(project.Components)})
 			}
 			p.Items = summary
 		}

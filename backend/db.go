@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS projects (
  external_id TEXT NOT NULL,
  provider TEXT NOT NULL,
  name TEXT NOT NULL,
+ creator TEXT NOT NULL DEFAULT '',
  description TEXT NOT NULL DEFAULT '',
  repository TEXT NOT NULL DEFAULT '',
  raw_json TEXT NOT NULL DEFAULT '{}',
@@ -108,6 +109,7 @@ func OpenStore(path string) (*Store, error) {
 		`ALTER TABLE provider_configs ADD COLUMN request_method TEXT NOT NULL DEFAULT 'GET'`,
 		`ALTER TABLE provider_configs ADD COLUMN request_body_json TEXT NOT NULL DEFAULT '{}'`,
 		`ALTER TABLE provider_configs ADD COLUMN timeout_seconds INTEGER NOT NULL DEFAULT 30`,
+		`ALTER TABLE projects ADD COLUMN creator TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, e := db.Exec(stmt); e != nil && !strings.Contains(strings.ToLower(e.Error()), "duplicate column") {
 			db.Close()
@@ -123,14 +125,16 @@ func parseTime(v string) *time.Time {
 	if v == "" {
 		return nil
 	}
-	t, err := time.Parse(time.RFC3339, v)
-	if err != nil {
-		t, err = time.Parse("2006-01-02 15:04:05", v)
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return &t
 	}
-	if err != nil {
-		return nil
+	local := time.FixedZone("Asia/Shanghai", 8*60*60)
+	for _, layout := range []string{"2006-01-02 15:04:05", "2006-0102 15:04:05", "2006-01-02"} {
+		if t, err := time.ParseInLocation(layout, v, local); err == nil {
+			return &t
+		}
 	}
-	return &t
+	return nil
 }
 func timeValue(v *time.Time) any {
 	if v == nil {
@@ -178,13 +182,14 @@ func (s *Store) UpsertComponent(tx *sql.Tx, c Component) (int64, error) {
 
 func (s *Store) UpsertProject(tx *sql.Tx, p Project) (int64, error) {
 	now := time.Now().UTC()
+	hasCreatedAt := !p.CreatedAt.IsZero()
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = now
 	}
 	if p.UpdatedAt.IsZero() {
 		p.UpdatedAt = now
 	}
-	_, err := tx.Exec(`INSERT INTO projects(external_id,provider,name,description,repository,raw_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(provider,external_id) DO UPDATE SET name=excluded.name,description=excluded.description,repository=excluded.repository,raw_json=excluded.raw_json,updated_at=excluded.updated_at`, p.ExternalID, p.Provider, p.Name, p.Description, p.Repository, encode(p.Raw), p.CreatedAt.UTC().Format(time.RFC3339), p.UpdatedAt.UTC().Format(time.RFC3339))
+	_, err := tx.Exec(`INSERT INTO projects(external_id,provider,name,creator,description,repository,raw_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(provider,external_id) DO UPDATE SET name=excluded.name,creator=CASE WHEN excluded.creator<>'' THEN excluded.creator ELSE projects.creator END,description=excluded.description,repository=excluded.repository,raw_json=excluded.raw_json,created_at=CASE WHEN ? THEN excluded.created_at ELSE projects.created_at END,updated_at=excluded.updated_at`, p.ExternalID, p.Provider, p.Name, p.Creator, p.Description, p.Repository, encode(p.Raw), p.CreatedAt.UTC().Format(time.RFC3339), p.UpdatedAt.UTC().Format(time.RFC3339), hasCreatedAt)
 	if err != nil {
 		return 0, err
 	}

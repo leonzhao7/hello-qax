@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { motion } from "framer-motion"
-import { ArrowUpRight, Boxes, ChevronRight, ScanLine, Server } from "lucide-react"
+import { AlertCircle, ArrowUpRight, Boxes, ChevronRight, RefreshCw, ScanLine, Server } from "lucide-react"
 import { PageHeader } from "@/components/shared/PageHeader"
 import { Panel, PanelHeader, PanelBody } from "@/components/ui/panel"
 import { Button } from "@/components/ui/button"
@@ -10,8 +10,8 @@ import { Modal } from "@/components/ui/modal"
 import { RiskRing } from "@/components/shared/RiskRing"
 import { SeverityBadge } from "@/components/shared/SeverityBadge"
 import { useToast } from "@/components/ui/toast"
-import { APPLICATIONS, componentById, vulnsOf, type Application } from "@/data/mock"
-import { cn, formatDate, riskColor } from "@/lib/utils"
+import { componentById, vulnsOf, type Application } from "@/data/mock"
+import { cn, riskColor } from "@/lib/utils"
 
 const ENV_META: Record<Application["env"], { label: string; variant: "critical" | "medium" | "low" }> = {
   production: { label: "生产环境", variant: "critical" },
@@ -26,6 +26,51 @@ const HEALTH_META: Record<
   critical: { label: "高风险", color: "var(--critical)" },
   "at-risk": { label: "需关注", color: "var(--high)" },
   secure: { label: "安全", color: "var(--safe)" },
+}
+
+interface ProjectResponse {
+  id: number
+  external_id: string
+  provider: string
+  name: string
+  creator?: string
+  created_at: string
+  updated_at: string
+  repository?: string
+  component_count?: number
+  components?: { id: number }[]
+}
+
+interface ProjectPageResponse {
+  items?: ProjectResponse[]
+  total?: number
+}
+
+function projectToApplication(project: ProjectResponse): Application {
+  return {
+    id: String(project.id || project.external_id),
+    name: project.name,
+    nameZh: project.name,
+    team: project.provider || "第三方服务器",
+    creator: project.creator || "--",
+    createdAt: project.created_at,
+    runtime: "--",
+    env: "dev",
+    health: "secure",
+    riskScore: 0,
+    componentCount: project.component_count ?? project.components?.length ?? 0,
+    vulns: { critical: 0, high: 0, medium: 0, low: 0 },
+    lastScanAt: project.updated_at,
+    repo: project.repository || "",
+    dependencies: [],
+  }
+}
+
+function formatCreatedAt(value: string) {
+  const normalized = value.replace(/^(\d{4})-(\d{2})(\d{2}) /, "$1-$2-$3 ")
+  const date = new Date(normalized)
+  if (Number.isNaN(date.getTime())) return value || "--"
+  return date.toLocaleString("zh-CN", { hour12: false }).replaceAll("/", "-")
 }
 
 function AppRow({ app, onOpen }: { app: Application; onOpen: () => void }) {
@@ -66,7 +111,7 @@ function AppRow({ app, onOpen }: { app: Application; onOpen: () => void }) {
       </div>
       <span className="truncate text-xs text-muted">{app.creator}</span>
       <time dateTime={app.createdAt} className="tnum font-mono text-xs text-muted">
-        {formatDate(app.createdAt)}
+        {formatCreatedAt(app.createdAt)}
       </time>
       <ChevronRight className="h-4 w-4 text-faint transition-transform group-hover:translate-x-0.5" />
     </motion.button>
@@ -180,19 +225,64 @@ function AppDetail({ app, onClose }: { app: Application | null; onClose: () => v
 
 export default function ApplicationsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const toast = useToast()
+  const [applications, setApplications] = useState<Application[]>([])
+  const [loading, setLoading] = useState(true)
+  const [syncing, setSyncing] = useState(false)
+  const [error, setError] = useState("")
   const [active, setActive] = useState<Application | null>(null)
+
+  const loadApplications = useCallback(async () => {
+    const response = await fetch("/api/projects?limit=200&offset=0")
+    const body = (await response.json().catch(() => ({}))) as ProjectPageResponse & { error?: string }
+    if (!response.ok) throw new Error(body.error || "无法读取应用列表")
+    const items = Array.isArray(body.items) ? body.items : []
+    setApplications(items.map(projectToApplication))
+  }, [])
+
+  useEffect(() => {
+    let mounted = true
+    setLoading(true)
+    loadApplications()
+      .catch((reason: unknown) => {
+        if (!mounted) return
+        setError(reason instanceof Error ? reason.message : "无法读取应用列表")
+        setApplications([])
+      })
+      .finally(() => mounted && setLoading(false))
+    return () => {
+      mounted = false
+    }
+  }, [loadApplications])
+
+  const syncApplications = async () => {
+    setSyncing(true)
+    setError("")
+    try {
+      const response = await fetch("/api/sync/subjects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      })
+      const body = (await response.json().catch(() => ({}))) as { count?: number; error?: string }
+      if (!response.ok) throw new Error(body.error || "应用同步失败")
+      await loadApplications()
+      toast(`应用同步完成，共 ${body.count ?? 0} 条记录`)
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : "应用同步失败")
+    } finally {
+      setSyncing(false)
+    }
+  }
 
   const focusId = searchParams.get("focus")
   useEffect(() => {
-    if (focusId) {
-      const a = APPLICATIONS.find((x) => x.id === focusId)
+    if (focusId && !loading) {
+      const a = applications.find((x) => x.id === focusId || x.name === focusId)
       if (a) setActive(a)
       setSearchParams({}, { replace: true })
     }
-  }, [focusId, setSearchParams])
-
-  const prodExposed = APPLICATIONS.filter((a) => a.env === "production").length
-  const highRisk = APPLICATIONS.filter((a) => a.health === "critical").length
+  }, [focusId, loading, applications, setSearchParams])
 
   return (
     <div>
@@ -204,32 +294,51 @@ export default function ApplicationsPage() {
         actions={
           <>
             <Badge variant="neutral" className="h-9 rounded-md px-4 text-xs">
-              {APPLICATIONS.length} 个应用 · {prodExposed} 个生产暴露
+              {loading ? "读取中..." : `${applications.length} 个应用`}
             </Badge>
-            <Badge variant={highRisk > 0 ? "critical" : "safe"} className="h-9 rounded-md px-4 text-xs" dot>
-              {highRisk} 个高风险应用
-            </Badge>
+            <Button type="button" variant="outline" onClick={syncApplications} disabled={loading || syncing}>
+              <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} />
+              {syncing ? "同步中" : "同步"}
+            </Button>
           </>
         }
       />
 
-      <Panel className="overflow-x-auto">
-        <div className="min-w-[640px]">
-          <div className="grid grid-cols-[minmax(0,1.7fr)_minmax(120px,0.8fr)_minmax(140px,0.9fr)_36px] gap-4 border-b border-line px-5 py-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
-            <span>项目名称</span>
-            <span>创建者</span>
-            <span>创建时间</span>
-            <span />
-          </div>
-          <div className="divide-y divide-line">
-            {[...APPLICATIONS]
-              .sort((a, b) => b.riskScore - a.riskScore)
-              .map((app) => (
+      {error && (
+        <div className="mb-4 flex items-start gap-2.5 rounded-md border border-critical/30 bg-critical/10 px-4 py-3 text-sm text-critical">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {loading ? (
+        <Panel>
+          <PanelBody className="py-16 text-center font-mono text-xs text-faint">正在读取应用列表...</PanelBody>
+        </Panel>
+      ) : applications.length === 0 ? (
+        <Panel>
+          <PanelBody className="py-16 text-center">
+            <p className="font-mono text-sm text-foreground">暂无应用数据</p>
+            <p className="mt-2 text-xs text-faint">点击右上角“同步”从第三方服务器获取项目。</p>
+          </PanelBody>
+        </Panel>
+      ) : (
+        <Panel className="overflow-x-auto">
+          <div className="min-w-[640px]">
+            <div className="grid grid-cols-[minmax(0,1.7fr)_minmax(120px,0.8fr)_minmax(140px,0.9fr)_36px] gap-4 border-b border-line px-5 py-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
+              <span>项目名称</span>
+              <span>创建者</span>
+              <span>创建时间</span>
+              <span />
+            </div>
+            <div className="divide-y divide-line">
+              {applications.map((app) => (
                 <AppRow key={app.id} app={app} onOpen={() => setActive(app)} />
               ))}
+            </div>
           </div>
-        </div>
-      </Panel>
+        </Panel>
+      )}
 
       <AppDetail app={active} onClose={() => setActive(null)} />
     </div>

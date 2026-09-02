@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // SyncService synchronizes provider resources into the local store.
@@ -138,7 +139,78 @@ func parseComponent(m map[string]any, provider string) Component {
 	return Component{ExternalID: str(m, "external_id", "externalId", "id", "purl", "package_id"), Provider: provider, Name: str(m, "name", "component", "package", "artifact"), Group: str(m, "group", "group_id", "groupId", "namespace"), Ecosystem: eco, Version: str(m, "version", "current_version", "installed_version"), LatestVersion: str(m, "latest_version", "latestVersion", "newest_version"), Description: str(m, "description", "summary"), License: str(m, "license"), Raw: m}
 }
 func parseProject(m map[string]any, provider string) Project {
-	return Project{ExternalID: str(m, "external_id", "externalId", "id", "key"), Provider: provider, Name: str(m, "name", "project", "project_name"), Description: str(m, "description", "summary"), Repository: str(m, "repository", "repo", "url"), Raw: m}
+	p := Project{ExternalID: str(m, "external_id", "externalId", "uuid", "id", "key"), Provider: provider, Name: str(m, "name", "project", "project_name"), Creator: str(m, "creator", "created_by", "createdBy"), Description: str(m, "description", "summary"), Repository: str(m, "repository", "repo", "url"), Raw: m}
+	if created := str(m, "createTime", "created_at", "createdAt"); created != "" {
+		p.CreatedAt = timeFromString(created)
+	}
+	return p
+}
+
+func timeFromString(value string) time.Time {
+	if parsed := parseTime(value); parsed != nil {
+		return *parsed
+	}
+	return time.Time{}
+}
+
+const subjectListPath = "/api/subject/list?page=0&size=10&sort=createTime,id,desc"
+
+// SyncSubjects imports the subject/project list exposed by the provider's
+// subject API. This endpoint intentionally uses its own request contract
+// instead of the configurable generic project endpoint.
+func (s *SyncService) SyncSubjects(ctx context.Context, provider string) (int, error) {
+	cfg, err := s.Store.GetProvider(provider)
+	if err != nil {
+		return 0, err
+	}
+	if cfg.BaseURL == "" {
+		return 0, fmt.Errorf("provider %q has no base_url", provider)
+	}
+	factory := s.NewClient
+	if factory == nil {
+		factory = NewHTTPClient
+	}
+	client := factory(cfg)
+	var response struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+		Data    struct {
+			Content []map[string]any `json:"content"`
+		} `json:"data"`
+	}
+	if err := client.PostJSON(ctx, subjectListPath, map[string]string{"searchMode": "QUICK"}, &response); err != nil {
+		return 0, err
+	}
+	if response.Code != 1 {
+		if response.Message == "" {
+			response.Message = "unknown provider error"
+		}
+		return 0, fmt.Errorf("provider subject sync failed: %s", response.Message)
+	}
+
+	tx, err := s.Store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	n := 0
+	for _, item := range response.Data.Content {
+		project := parseProject(item, provider)
+		if project.ExternalID == "" {
+			continue
+		}
+		if project.Name == "" {
+			continue
+		}
+		if _, err := s.Store.UpsertProject(tx, project); err != nil {
+			return 0, err
+		}
+		n++
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 func (s *SyncService) client(ctx context.Context, provider string) (*HTTPClient, ProviderConfig, error) {
