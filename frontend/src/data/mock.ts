@@ -45,6 +45,8 @@ export interface Application {
   name: string
   nameZh: string
   team: string
+  creator: string
+  createdAt: string
   runtime: string
   env: AppEnv
   health: "critical" | "at-risk" | "secure"
@@ -662,6 +664,8 @@ export const APPLICATIONS: Application[] = [
     name: "payment-gateway",
     nameZh: "支付网关",
     team: "交易平台",
+    creator: "王晨",
+    createdAt: "2026-02-18T10:20:00+08:00",
     runtime: "Java 17 / Spring Boot 3.2",
     env: "production",
     health: "critical",
@@ -677,6 +681,8 @@ export const APPLICATIONS: Application[] = [
     name: "gateway-api",
     nameZh: "统一接入网关",
     team: "基础架构",
+    creator: "李想",
+    createdAt: "2025-11-06T15:40:00+08:00",
     runtime: "Java 21 / Spring Cloud Gateway",
     env: "production",
     health: "critical",
@@ -692,6 +698,8 @@ export const APPLICATIONS: Application[] = [
     name: "order-center",
     nameZh: "订单中心",
     team: "交易平台",
+    creator: "陈默",
+    createdAt: "2025-08-21T09:10:00+08:00",
     runtime: "Java 17 / Spring Boot 3.2",
     env: "production",
     health: "at-risk",
@@ -707,6 +715,8 @@ export const APPLICATIONS: Application[] = [
     name: "message-hub",
     nameZh: "消息推送平台",
     team: "基础架构",
+    creator: "赵倩",
+    createdAt: "2026-01-12T11:05:00+08:00",
     runtime: "Java 17 / Netty 自研栈",
     env: "production",
     health: "at-risk",
@@ -722,6 +732,8 @@ export const APPLICATIONS: Application[] = [
     name: "risk-engine",
     nameZh: "风控引擎",
     team: "数据智能",
+    creator: "周扬",
+    createdAt: "2026-03-09T14:30:00+08:00",
     runtime: "Java 17 / Flink 1.18",
     env: "staging",
     health: "at-risk",
@@ -737,6 +749,8 @@ export const APPLICATIONS: Application[] = [
     name: "user-service",
     nameZh: "用户中台",
     team: "中台研发",
+    creator: "林晓",
+    createdAt: "2025-06-17T16:45:00+08:00",
     runtime: "Java 21 / Spring Boot 3.3",
     env: "production",
     health: "secure",
@@ -752,6 +766,8 @@ export const APPLICATIONS: Application[] = [
     name: "job-scheduler",
     nameZh: "任务调度中心",
     team: "中台研发",
+    creator: "高远",
+    createdAt: "2024-12-04T13:25:00+08:00",
     runtime: "Java 17 / Quartz 2.3",
     env: "staging",
     health: "secure",
@@ -767,6 +783,8 @@ export const APPLICATIONS: Application[] = [
     name: "data-sync",
     nameZh: "数据同步服务",
     team: "数据智能",
+    creator: "孙宁",
+    createdAt: "2026-04-26T08:50:00+08:00",
     runtime: "Java 17 / Kafka Connect 3.6",
     env: "dev",
     health: "secure",
