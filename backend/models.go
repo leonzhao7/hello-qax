@@ -37,19 +37,43 @@ type Component struct {
 	UpdatedAt       time.Time       `json:"updated_at"`
 }
 
+// ProjectTask is a provider task associated with a synchronized subject.
+// ProjectID is the provider's projectId, while the local project relation is
+// maintained by the project_tasks table.
+type ProjectTask struct {
+	ID            int64      `json:"id"`
+	ProjectID     int64      `json:"project_id"`
+	TaskID        int64      `json:"task_id"`
+	CodeID        int64      `json:"code_id"`
+	CodeName      string     `json:"code_name"`
+	TaskBeginTime *time.Time `json:"task_begin_time,omitempty"`
+	TaskEndTime   *time.Time `json:"task_end_time,omitempty"`
+	TaskStatus    int        `json:"task_status"`
+	Raw           any        `json:"raw,omitempty"`
+}
+
 // Project is an application/project and the components it uses.
 type Project struct {
-	ID          int64       `json:"id"`
-	ExternalID  string      `json:"external_id"`
-	Provider    string      `json:"provider"`
-	Name        string      `json:"name"`
-	Creator     string      `json:"creator,omitempty"`
-	Description string      `json:"description,omitempty"`
-	Repository  string      `json:"repository,omitempty"`
-	Raw         any         `json:"raw,omitempty"`
-	Components  []Component `json:"components,omitempty"`
-	CreatedAt   time.Time   `json:"created_at"`
-	UpdatedAt   time.Time   `json:"updated_at"`
+	ID             int64         `json:"id"`
+	ExternalID     string        `json:"external_id"`
+	Provider       string        `json:"provider"`
+	Name           string        `json:"name"`
+	Creator        string        `json:"creator,omitempty"`
+	Description    string        `json:"description,omitempty"`
+	Repository     string        `json:"repository,omitempty"`
+	Raw            any           `json:"raw,omitempty"`
+	Components     []Component   `json:"components,omitempty"`
+	ComponentCount int           `json:"component_count"`
+	Tasks          []ProjectTask `json:"tasks,omitempty"`
+	ProjectID      int64         `json:"project_id,omitempty"`
+	TaskID         int64         `json:"task_id,omitempty"`
+	CodeID         int64         `json:"code_id,omitempty"`
+	CodeName       string        `json:"code_name,omitempty"`
+	TaskBeginTime  *time.Time    `json:"task_begin_time,omitempty"`
+	TaskEndTime    *time.Time    `json:"task_end_time,omitempty"`
+	TaskStatus     int           `json:"task_status,omitempty"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
 }
 
 type ProviderConfig struct {

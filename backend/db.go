@@ -62,6 +62,20 @@ CREATE TABLE IF NOT EXISTS projects (
  updated_at TEXT NOT NULL,
  UNIQUE(provider, external_id)
 );
+CREATE TABLE IF NOT EXISTS project_tasks (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+ remote_project_id INTEGER NOT NULL DEFAULT 0,
+ task_id INTEGER NOT NULL DEFAULT 0,
+ code_id INTEGER NOT NULL DEFAULT 0,
+ code_name TEXT NOT NULL DEFAULT '',
+ task_begin_time TEXT,
+ task_end_time TEXT,
+ task_status INTEGER NOT NULL DEFAULT 0,
+ raw_json TEXT NOT NULL DEFAULT '{}',
+ list_order INTEGER NOT NULL DEFAULT 0,
+ UNIQUE(project_id, task_id)
+);
 CREATE TABLE IF NOT EXISTS project_components (
  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
  component_id INTEGER NOT NULL REFERENCES components(id) ON DELETE CASCADE,
@@ -86,6 +100,7 @@ CREATE INDEX IF NOT EXISTS idx_vuln_severity ON vulnerabilities(severity);
 CREATE INDEX IF NOT EXISTS idx_component_name ON components(name);
 CREATE INDEX IF NOT EXISTS idx_component_ecosystem ON components(ecosystem);
 CREATE INDEX IF NOT EXISTS idx_project_name ON projects(name);
+CREATE INDEX IF NOT EXISTS idx_project_tasks_project ON project_tasks(project_id, list_order);
 `
 
 type Store struct{ DB *sql.DB }
@@ -196,4 +211,17 @@ func (s *Store) UpsertProject(tx *sql.Tx, p Project) (int64, error) {
 	var id int64
 	err = tx.QueryRow(`SELECT id FROM projects WHERE provider=? AND external_id=?`, p.Provider, p.ExternalID).Scan(&id)
 	return id, err
+}
+
+func (s *Store) ReplaceProjectTasks(tx *sql.Tx, projectID int64, tasks []ProjectTask) error {
+	if _, err := tx.Exec(`DELETE FROM project_tasks WHERE project_id=?`, projectID); err != nil {
+		return err
+	}
+	for i, task := range tasks {
+		if _, err := tx.Exec(`INSERT INTO project_tasks(project_id,remote_project_id,task_id,code_id,code_name,task_begin_time,task_end_time,task_status,raw_json,list_order) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			projectID, task.ProjectID, task.TaskID, task.CodeID, task.CodeName, timeValue(task.TaskBeginTime), timeValue(task.TaskEndTime), task.TaskStatus, encode(task.Raw), i); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -39,6 +39,8 @@ interface ProjectResponse {
   repository?: string
   component_count?: number
   components?: { id: number }[]
+  code_name?: string
+  task_begin_time?: string
 }
 
 interface ProjectPageResponse {
@@ -54,6 +56,8 @@ function projectToApplication(project: ProjectResponse): Application {
     team: project.provider || "第三方服务器",
     creator: project.creator || "--",
     createdAt: project.created_at,
+    codeName: project.code_name || "--",
+    taskBeginTime: project.task_begin_time || "",
     runtime: "--",
     env: "dev",
     health: "secure",
@@ -66,7 +70,8 @@ function projectToApplication(project: ProjectResponse): Application {
   }
 }
 
-function formatCreatedAt(value: string) {
+function formatCreatedAt(value?: string) {
+  if (!value) return "--"
   const normalized = value.replace(/^(\d{4})-(\d{2})(\d{2}) /, "$1-$2-$3 ")
   const date = new Date(normalized)
   if (Number.isNaN(date.getTime())) return value || "--"
@@ -84,7 +89,7 @@ function AppRow({ app, onOpen }: { app: Application; onOpen: () => void }) {
       transition={{ duration: 0.32 }}
       type="button"
       onClick={onOpen}
-      className="group grid w-full cursor-pointer grid-cols-[minmax(0,1.7fr)_minmax(120px,0.8fr)_minmax(140px,0.9fr)_36px] items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-accent-soft/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+      className="group grid w-full cursor-pointer grid-cols-[minmax(180px,1.5fr)_minmax(140px,1fr)_90px_minmax(160px,1fr)_minmax(100px,0.7fr)_minmax(160px,1fr)_36px] items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-accent-soft/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
     >
       <div className="flex min-w-0 items-center gap-3">
         <span className="relative flex h-2.5 w-2.5 shrink-0">
@@ -109,6 +114,13 @@ function AppRow({ app, onOpen }: { app: Application; onOpen: () => void }) {
           </p>
         </div>
       </div>
+      <span className="truncate font-mono text-xs text-muted" title={app.codeName}>
+        {app.codeName || "--"}
+      </span>
+      <span className="tnum font-mono text-xs text-muted">{app.componentCount}</span>
+      <time dateTime={app.taskBeginTime} className="tnum font-mono text-xs text-muted">
+        {formatCreatedAt(app.taskBeginTime)}
+      </time>
       <span className="truncate text-xs text-muted">{app.creator}</span>
       <time dateTime={app.createdAt} className="tnum font-mono text-xs text-muted">
         {formatCreatedAt(app.createdAt)}
@@ -233,7 +245,7 @@ export default function ApplicationsPage() {
   const [active, setActive] = useState<Application | null>(null)
 
   const loadApplications = useCallback(async () => {
-    const response = await fetch("/api/projects?limit=200&offset=0")
+    const response = await fetch("/api/projects?view=summary&limit=200&offset=0")
     const body = (await response.json().catch(() => ({}))) as ProjectPageResponse & { error?: string }
     if (!response.ok) throw new Error(body.error || "无法读取应用列表")
     const items = Array.isArray(body.items) ? body.items : []
@@ -324,9 +336,12 @@ export default function ApplicationsPage() {
         </Panel>
       ) : (
         <Panel className="overflow-x-auto">
-          <div className="min-w-[640px]">
-            <div className="grid grid-cols-[minmax(0,1.7fr)_minmax(120px,0.8fr)_minmax(140px,0.9fr)_36px] gap-4 border-b border-line px-5 py-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
+          <div className="min-w-[1080px]">
+            <div className="grid grid-cols-[minmax(180px,1.5fr)_minmax(140px,1fr)_90px_minmax(160px,1fr)_minmax(100px,0.7fr)_minmax(160px,1fr)_36px] gap-4 border-b border-line px-5 py-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
               <span>项目名称</span>
+              <span>代码名称</span>
+              <span>组件数量</span>
+              <span>最后任务开始时间</span>
               <span>创建者</span>
               <span>创建时间</span>
               <span />

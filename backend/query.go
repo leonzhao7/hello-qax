@@ -232,6 +232,12 @@ func (s *Store) SearchProjects(q url.Values) (Page, error) {
 			return p, err
 		}
 		out[i].Components = comps
+		out[i].ComponentCount = len(comps)
+		tasks, err := s.projectTasks(out[i].ID)
+		if err != nil {
+			return p, err
+		}
+		setProjectTasks(&out[i], tasks)
 	}
 	p.Items = out
 	return p, nil
@@ -259,6 +265,43 @@ func (s *Store) projectComponents(id int64) ([]Component, error) {
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) projectTasks(id int64) ([]ProjectTask, error) {
+	rows, err := s.DB.Query(`SELECT id,remote_project_id,task_id,code_id,code_name,task_begin_time,task_end_time,task_status,raw_json FROM project_tasks WHERE project_id=? ORDER BY list_order,id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ProjectTask{}
+	for rows.Next() {
+		var task ProjectTask
+		var begin, end sql.NullString
+		var raw string
+		if err := rows.Scan(&task.ID, &task.ProjectID, &task.TaskID, &task.CodeID, &task.CodeName, &begin, &end, &task.TaskStatus, &raw); err != nil {
+			return nil, err
+		}
+		task.TaskBeginTime = parseTime(begin.String)
+		task.TaskEndTime = parseTime(end.String)
+		_ = json.Unmarshal([]byte(raw), &task.Raw)
+		out = append(out, task)
+	}
+	return out, rows.Err()
+}
+
+func setProjectTasks(project *Project, tasks []ProjectTask) {
+	project.Tasks = tasks
+	if len(tasks) == 0 {
+		return
+	}
+	latest := tasks[0]
+	project.ProjectID = latest.ProjectID
+	project.TaskID = latest.TaskID
+	project.CodeID = latest.CodeID
+	project.CodeName = latest.CodeName
+	project.TaskBeginTime = latest.TaskBeginTime
+	project.TaskEndTime = latest.TaskEndTime
+	project.TaskStatus = latest.TaskStatus
 }
 
 func (s *Store) GetVulnerability(id int64) (Vulnerability, error) {
@@ -313,5 +356,14 @@ func (s *Store) GetProject(id int64) (Project, error) {
 		p.UpdatedAt = *t
 	}
 	p.Components, err = s.projectComponents(id)
-	return p, err
+	if err != nil {
+		return p, err
+	}
+	p.ComponentCount = len(p.Components)
+	tasks, err := s.projectTasks(id)
+	if err != nil {
+		return p, err
+	}
+	setProjectTasks(&p, tasks)
+	return p, nil
 }

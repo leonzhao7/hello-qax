@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -88,22 +89,66 @@ func TestSyncSubjects(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	requestCount := 0
 	sync := NewSyncService(store)
 	sync.NewClient = func(cfg ProviderConfig) *HTTPClient {
 		client := NewHTTPClient(cfg)
 		client.Client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			if r.Method != http.MethodPost || r.URL.Path != "/api/subject/list" || r.URL.RawQuery != "page=0&size=10&sort=createTime,id,desc" {
-				t.Fatalf("unexpected subject request: %s %s?%s", r.Method, r.URL.Path, r.URL.RawQuery)
+			requestCount++
+			if r.Method != http.MethodPost {
+				t.Fatalf("unexpected method: %s", r.Method)
 			}
-			var body map[string]string
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatalf("decode subject request: %v", err)
+			var payload []byte
+			switch r.URL.Path {
+			case "/api/subject/list":
+				if r.URL.RawQuery != "page=0&size=10&sort=createTime,id,desc" {
+					t.Fatalf("unexpected subject query: %s", r.URL.RawQuery)
+				}
+				var body map[string]string
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["searchMode"] != "QUICK" {
+					t.Fatalf("unexpected subject request body: %#v err=%v", body, err)
+				}
+				payload = []byte(`{"code":1,"message":"SUCCESS","data":{"pageIndex":0,"pageSize":10,"total":1,"content":[{"id":458,"uuid":"12345678-abde-faeg-qetg-qetgqetgqetg","creator":"admin","name":"test-subject","createTime":"2025-1029 16:01:22"}]}}`)
+			case "/api/project-task-view/list":
+				if r.URL.RawQuery != "page=0&size=10&sort=taskEndTime,desc&sort=createTime,desc" {
+					t.Fatalf("unexpected task query: %s", r.URL.RawQuery)
+				}
+				var body struct {
+					SearchMode string   `json:"searchMode"`
+					SubjectIDs []string `json:"subjectIds"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.SearchMode != "QUICK" || len(body.SubjectIDs) != 1 || body.SubjectIDs[0] != "12345678-abde-faeg-qetg-qetgqetgqetg" {
+					t.Fatalf("unexpected task request body: %#v err=%v", body, err)
+				}
+				payload = []byte(`{"code":1,"message":"SUCCESS","data":{"pageIndex":0,"pageSize":10,"total":2,"content":[{"projectId":830,"taskBeginTime":"2026-09-02 17:41:31","taskEndTime":"2026-09-02 17:42:39","taskStatus":2,"taskId":4881,"codeName":"uat-test-subject","codeId":829},{"projectId":700,"taskBeginTime":"2026-08-01 12:00:00","taskEndTime":"2026-08-01 12:02:00","taskStatus":2,"taskId":4000,"codeName":"old-subject","codeId":699}]}}`)
+			case "/api/component/list/830":
+				page := r.URL.Query().Get("page")
+				expectedQuery := "page=" + page + "&size=15&sort=level,asc"
+				if (page != "0" && page != "1") || r.URL.RawQuery != expectedQuery {
+					t.Fatalf("unexpected component query: %s", r.URL.RawQuery)
+				}
+				var body struct {
+					ProjectID int64  `json:"projectId"`
+					Sort      string `json:"sort"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ProjectID != 830 || body.Sort != "level,asc" {
+					t.Fatalf("unexpected component request body: %#v err=%v", body, err)
+				}
+				start, end := 0, 15
+				pageIndex := 0
+				if page == "1" {
+					start, end = 15, 16
+					pageIndex = 1
+				}
+				items := make([]map[string]any, 0, end-start)
+				for i := start; i < end; i++ {
+					items = append(items, map[string]any{"componentName": fmt.Sprintf("component-%02d", i), "componentId": fmt.Sprintf("component-id-%02d", i), "versionNo": "3.2.4"})
+				}
+				payload, _ = json.Marshal(map[string]any{"code": 1, "message": "SUCCESS", "data": map[string]any{"pageIndex": pageIndex, "pageSize": 15, "total": 16, "content": items}})
+			default:
+				t.Fatalf("unexpected request: %s?%s", r.URL.Path, r.URL.RawQuery)
 			}
-			if body["searchMode"] != "QUICK" {
-				t.Fatalf("unexpected subject request body: %#v", body)
-			}
-			payload := `{"code":1,"message":"SUCCESS","data":{"pageIndex":0,"pageSize":10,"total":1,"content":[{"id":458,"uuid":"12345678-abde-faeg-qetg-qetgqetgqetg","creator":"admin","name":"test-subject","createTime":"2025-1029 16:01:22"}]}}`
-			return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(bytes.NewBufferString(payload)), Header: make(http.Header)}, nil
+			return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(bytes.NewReader(payload)), Header: make(http.Header)}, nil
 		})
 		return client
 	}
@@ -125,6 +170,47 @@ func TestSyncSubjects(t *testing.T) {
 	}
 	if projects[0].CreatedAt.In(time.FixedZone("Asia/Shanghai", 8*60*60)).Format("2006-01-02 15:04:05") != "2025-10-29 16:01:22" {
 		t.Fatalf("subject create time not persisted: %s", projects[0].CreatedAt)
+	}
+	project := projects[0]
+	if requestCount != 4 {
+		t.Fatalf("unexpected request count: %d", requestCount)
+	}
+	if project.ProjectID != 830 || project.TaskID != 4881 || project.CodeID != 829 || project.CodeName != "uat-test-subject" || project.TaskStatus != 2 {
+		t.Fatalf("latest task fields not exposed: %+v", project)
+	}
+	if project.TaskBeginTime == nil || project.TaskBeginTime.In(time.FixedZone("Asia/Shanghai", 8*60*60)).Format("2006-01-02 15:04:05") != "2026-09-02 17:41:31" {
+		t.Fatalf("latest task begin time not persisted: %+v", project.TaskBeginTime)
+	}
+	if len(project.Tasks) != 2 || project.Tasks[1].TaskID != 4000 {
+		t.Fatalf("task history not persisted: %+v", project.Tasks)
+	}
+	if project.ComponentCount != 16 || len(project.Components) != 16 || project.Components[0].Name != "component-00" || project.Components[0].ExternalID != "component-id-00" {
+		t.Fatalf("project components not persisted: count=%d components=%+v", project.ComponentCount, project.Components)
+	}
+	var taskCount int
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM project_tasks WHERE project_id=?`, project.ID).Scan(&taskCount); err != nil || taskCount != 2 {
+		t.Fatalf("task rows not stored: count=%d err=%v", taskCount, err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/projects?view=summary&limit=10", nil)
+	rec := httptest.NewRecorder()
+	NewServer(store).Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("project summary status: %d body=%s", rec.Code, rec.Body.String())
+	}
+	var summary struct {
+		Items []struct {
+			ComponentCount int    `json:"component_count"`
+			ProjectID      int64  `json:"project_id"`
+			CodeName       string `json:"code_name"`
+			TaskBeginTime  string `json:"task_begin_time"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil {
+		t.Fatalf("decode project summary: %v", err)
+	}
+	if len(summary.Items) != 1 || summary.Items[0].ComponentCount != 16 || summary.Items[0].ProjectID != 830 || summary.Items[0].CodeName != "uat-test-subject" || summary.Items[0].TaskBeginTime != "2026-09-02T09:41:31Z" {
+		t.Fatalf("unexpected project summary: %#v", summary.Items)
 	}
 }
 

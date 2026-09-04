@@ -369,7 +369,15 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request) {
 		if items, ok := p.Items.([]Project); ok {
 			summary := make([]map[string]any, 0, len(items))
 			for _, project := range items {
-				summary = append(summary, map[string]any{"id": project.ID, "external_id": project.ExternalID, "provider": project.Provider, "name": project.Name, "creator": project.Creator, "created_at": project.CreatedAt, "repository": project.Repository, "component_count": len(project.Components)})
+				summary = append(summary, map[string]any{
+					"id": project.ID, "external_id": project.ExternalID, "provider": project.Provider,
+					"name": project.Name, "creator": project.Creator, "created_at": project.CreatedAt,
+					"updated_at": project.UpdatedAt, "repository": project.Repository,
+					"component_count": project.ComponentCount, "project_id": project.ProjectID,
+					"task_id": project.TaskID, "code_id": project.CodeID, "code_name": project.CodeName,
+					"task_begin_time": project.TaskBeginTime, "task_end_time": project.TaskEndTime,
+					"task_status": project.TaskStatus,
+				})
 			}
 			p.Items = summary
 		}

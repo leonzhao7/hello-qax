@@ -47,6 +47,8 @@ export interface Application {
   team: string
   creator: string
   createdAt: string
+  codeName?: string
+  taskBeginTime?: string
   runtime: string
   env: AppEnv
   health: "critical" | "at-risk" | "secure"

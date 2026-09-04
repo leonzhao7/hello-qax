@@ -136,7 +136,7 @@ func parseComponent(m map[string]any, provider string) Component {
 	if eco == "" {
 		eco = "java"
 	}
-	return Component{ExternalID: str(m, "external_id", "externalId", "id", "purl", "package_id"), Provider: provider, Name: str(m, "name", "component", "package", "artifact"), Group: str(m, "group", "group_id", "groupId", "namespace"), Ecosystem: eco, Version: str(m, "version", "current_version", "installed_version"), LatestVersion: str(m, "latest_version", "latestVersion", "newest_version"), Description: str(m, "description", "summary"), License: str(m, "license"), Raw: m}
+	return Component{ExternalID: str(m, "external_id", "externalId", "componentId", "id", "purl", "package_id"), Provider: provider, Name: str(m, "name", "componentName", "component", "package", "artifact"), Group: str(m, "group", "group_id", "groupId", "namespace"), Ecosystem: eco, Version: str(m, "version", "versionNo", "current_version", "installed_version"), LatestVersion: str(m, "latest_version", "latestVersion", "newest_version"), Description: str(m, "description", "summary"), License: str(m, "license"), Raw: m}
 }
 func parseProject(m map[string]any, provider string) Project {
 	p := Project{ExternalID: str(m, "external_id", "externalId", "uuid", "id", "key"), Provider: provider, Name: str(m, "name", "project", "project_name"), Creator: str(m, "creator", "created_by", "createdBy"), Description: str(m, "description", "summary"), Repository: str(m, "repository", "repo", "url"), Raw: m}
@@ -146,6 +146,19 @@ func parseProject(m map[string]any, provider string) Project {
 	return p
 }
 
+func parseProjectTask(m map[string]any) ProjectTask {
+	return ProjectTask{
+		ProjectID:     int64(num(m, "projectId", "project_id")),
+		TaskID:        int64(num(m, "taskId", "task_id")),
+		CodeID:        int64(num(m, "codeId", "code_id")),
+		CodeName:      str(m, "codeName", "code_name"),
+		TaskBeginTime: parseTime(str(m, "taskBeginTime", "task_begin_time")),
+		TaskEndTime:   parseTime(str(m, "taskEndTime", "task_end_time")),
+		TaskStatus:    int(num(m, "taskStatus", "task_status")),
+		Raw:           m,
+	}
+}
+
 func timeFromString(value string) time.Time {
 	if parsed := parseTime(value); parsed != nil {
 		return *parsed
@@ -153,7 +166,85 @@ func timeFromString(value string) time.Time {
 	return time.Time{}
 }
 
-const subjectListPath = "/api/subject/list?page=0&size=10&sort=createTime,id,desc"
+const (
+	subjectListPath = "/api/subject/list?page=0&size=10&sort=createTime,id,desc"
+	taskListPath    = "/api/project-task-view/list?page=0&size=10&sort=taskEndTime,desc&sort=createTime,desc"
+	componentSize   = 15
+)
+
+type providerPageResponse struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    struct {
+		PageIndex int              `json:"pageIndex"`
+		PageSize  int              `json:"pageSize"`
+		Total     int              `json:"total"`
+		Content   []map[string]any `json:"content"`
+	} `json:"data"`
+}
+
+func providerResponseError(resource string, code int, message string) error {
+	if code == 1 {
+		return nil
+	}
+	if message == "" {
+		message = "unknown provider error"
+	}
+	return fmt.Errorf("provider %s sync failed: %s", resource, message)
+}
+
+func fetchSubjectTasks(ctx context.Context, client *HTTPClient, subjectID string) ([]ProjectTask, error) {
+	var response providerPageResponse
+	body := map[string]any{"searchMode": "QUICK", "subjectIds": []string{subjectID}}
+	if err := client.PostJSON(ctx, taskListPath, body, &response); err != nil {
+		return nil, fmt.Errorf("fetch tasks for subject %s: %w", subjectID, err)
+	}
+	if err := providerResponseError("task", response.Code, response.Message); err != nil {
+		return nil, err
+	}
+	tasks := make([]ProjectTask, 0, len(response.Data.Content))
+	for _, item := range response.Data.Content {
+		tasks = append(tasks, parseProjectTask(item))
+	}
+	return tasks, nil
+}
+
+func fetchProjectComponents(ctx context.Context, client *HTTPClient, provider string, projectID int64) ([]Component, error) {
+	components := []Component{}
+	seen := map[string]struct{}{}
+	fetched := 0
+	for page := 0; ; page++ {
+		path := fmt.Sprintf("/api/component/list/%d?page=%d&size=%d&sort=level,asc", projectID, page, componentSize)
+		body := map[string]any{"projectId": projectID, "sort": "level,asc"}
+		var response providerPageResponse
+		if err := client.PostJSON(ctx, path, body, &response); err != nil {
+			return nil, fmt.Errorf("fetch components for project %d: %w", projectID, err)
+		}
+		if err := providerResponseError("component", response.Code, response.Message); err != nil {
+			return nil, err
+		}
+		fetched += len(response.Data.Content)
+		for _, item := range response.Data.Content {
+			component := parseComponent(item, provider)
+			if component.ExternalID == "" {
+				component.ExternalID = component.Name + "@" + component.Version
+			}
+			if component.Name == "" || component.Version == "" {
+				continue
+			}
+			key := component.ExternalID + "\x00" + component.Version
+			if _, exists := seen[key]; exists {
+				continue
+			}
+			seen[key] = struct{}{}
+			components = append(components, component)
+		}
+		if len(response.Data.Content) == 0 || (response.Data.Total > 0 && fetched >= response.Data.Total) || (response.Data.Total <= 0 && len(response.Data.Content) < componentSize) {
+			break
+		}
+	}
+	return components, nil
+}
 
 // SyncSubjects imports the subject/project list exposed by the provider's
 // subject API. This endpoint intentionally uses its own request contract
@@ -171,21 +262,41 @@ func (s *SyncService) SyncSubjects(ctx context.Context, provider string) (int, e
 		factory = NewHTTPClient
 	}
 	client := factory(cfg)
-	var response struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-		Data    struct {
-			Content []map[string]any `json:"content"`
-		} `json:"data"`
-	}
+	var response providerPageResponse
 	if err := client.PostJSON(ctx, subjectListPath, map[string]string{"searchMode": "QUICK"}, &response); err != nil {
 		return 0, err
 	}
-	if response.Code != 1 {
-		if response.Message == "" {
-			response.Message = "unknown provider error"
+	if err := providerResponseError("subject", response.Code, response.Message); err != nil {
+		return 0, err
+	}
+
+	type subjectRecord struct {
+		project    Project
+		tasks      []ProjectTask
+		components []Component
+	}
+	records := make([]subjectRecord, 0, len(response.Data.Content))
+	for _, item := range response.Data.Content {
+		project := parseProject(item, provider)
+		if project.ExternalID == "" || project.Name == "" {
+			continue
 		}
-		return 0, fmt.Errorf("provider subject sync failed: %s", response.Message)
+		tasks, err := fetchSubjectTasks(ctx, client, project.ExternalID)
+		if err != nil {
+			return 0, err
+		}
+		var components []Component
+		for _, task := range tasks {
+			if task.ProjectID == 0 {
+				continue
+			}
+			components, err = fetchProjectComponents(ctx, client, provider, task.ProjectID)
+			if err != nil {
+				return 0, err
+			}
+			break
+		}
+		records = append(records, subjectRecord{project: project, tasks: tasks, components: components})
 	}
 
 	tx, err := s.Store.DB.BeginTx(ctx, nil)
@@ -194,16 +305,25 @@ func (s *SyncService) SyncSubjects(ctx context.Context, provider string) (int, e
 	}
 	defer tx.Rollback()
 	n := 0
-	for _, item := range response.Data.Content {
-		project := parseProject(item, provider)
-		if project.ExternalID == "" {
-			continue
-		}
-		if project.Name == "" {
-			continue
-		}
-		if _, err := s.Store.UpsertProject(tx, project); err != nil {
+	for _, record := range records {
+		projectID, err := s.Store.UpsertProject(tx, record.project)
+		if err != nil {
 			return 0, err
+		}
+		if err := s.Store.ReplaceProjectTasks(tx, projectID, record.tasks); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`DELETE FROM project_components WHERE project_id=?`, projectID); err != nil {
+			return 0, err
+		}
+		for _, component := range record.components {
+			componentID, err := s.Store.UpsertComponent(tx, component)
+			if err != nil {
+				return 0, err
+			}
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO project_components(project_id,component_id) VALUES(?,?)`, projectID, componentID); err != nil {
+				return 0, err
+			}
 		}
 		n++
 	}
