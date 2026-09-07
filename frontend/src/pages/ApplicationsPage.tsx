@@ -103,15 +103,7 @@ function AppRow({ app, onOpen }: { app: Application; onOpen: () => void }) {
           />
         </span>
         <div className="min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <p className="truncate font-mono text-xs font-semibold text-foreground">{app.name}</p>
-            <Badge variant={ENV_META[app.env].variant} dot>
-              {ENV_META[app.env].label}
-            </Badge>
-          </div>
-          <p className="mt-0.5 truncate text-[11px] text-faint">
-            {app.nameZh} · {app.team}
-          </p>
+          <p className="truncate font-mono text-xs font-semibold text-foreground">{app.name}</p>
         </div>
       </div>
       <span className="truncate font-mono text-xs text-muted" title={app.codeName}>
