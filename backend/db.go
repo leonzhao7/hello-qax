@@ -81,6 +81,15 @@ CREATE TABLE IF NOT EXISTS project_components (
  component_id INTEGER NOT NULL REFERENCES components(id) ON DELETE CASCADE,
  PRIMARY KEY(project_id, component_id)
 );
+CREATE TABLE IF NOT EXISTS project_component_dependencies (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+ purl TEXT NOT NULL,
+ source TEXT NOT NULL DEFAULT '',
+ path TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ UNIQUE(project_id, purl, path)
+);
 CREATE TABLE IF NOT EXISTS provider_configs (
  name TEXT PRIMARY KEY,
  base_url TEXT NOT NULL,
@@ -220,6 +229,20 @@ func (s *Store) ReplaceProjectTasks(tx *sql.Tx, projectID int64, tasks []Project
 	for i, task := range tasks {
 		if _, err := tx.Exec(`INSERT INTO project_tasks(project_id,remote_project_id,task_id,code_id,code_name,task_begin_time,task_end_time,task_status,raw_json,list_order) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 			projectID, task.ProjectID, task.TaskID, task.CodeID, task.CodeName, timeValue(task.TaskBeginTime), timeValue(task.TaskEndTime), task.TaskStatus, encode(task.Raw), i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) ReplaceProjectDependencies(tx *sql.Tx, projectID int64, dependencies []ComponentDependency) error {
+	if _, err := tx.Exec(`DELETE FROM project_component_dependencies WHERE project_id=?`, projectID); err != nil {
+		return err
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, dep := range dependencies {
+		if _, err := tx.Exec(`INSERT INTO project_component_dependencies(project_id,purl,source,path,created_at) VALUES(?,?,?,?,?)`,
+			projectID, dep.PURL, dep.Source, dep.Path, now); err != nil {
 			return err
 		}
 	}

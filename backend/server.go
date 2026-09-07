@@ -36,7 +36,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/components", s.components)
 	mux.HandleFunc("/api/components/", s.component)
 	mux.HandleFunc("/api/projects", s.projects)
-	mux.HandleFunc("/api/projects/", s.project)
+	mux.HandleFunc("/api/projects/", s.projectOrSub)
 	mux.Handle("/", frontendHandler())
 	return cors(mux)
 }
@@ -414,6 +414,39 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, p)
 }
+// projectOrSub routes /api/projects/{id} and /api/projects/{id}/dependencies.
+func (s *Server) projectOrSub(w http.ResponseWriter, r *http.Request) {
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/projects/"), "/")
+	idStr, sub, ok := strings.Cut(rest, "/")
+	if !ok {
+		s.project(w, r)
+		return
+	}
+	if strings.ToLower(sub) != "dependencies" {
+		writeError(w, 404, errors.New("not found"))
+		return
+	}
+	s.projectDependencies(w, r, idStr)
+}
+
+func (s *Server) projectDependencies(w http.ResponseWriter, r *http.Request, idStr string) {
+	if r.Method != http.MethodGet {
+		writeError(w, 405, errors.New("method not allowed"))
+		return
+	}
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		writeError(w, 400, errors.New("invalid id"))
+		return
+	}
+	deps, err := s.Store.ProjectDependencies(id)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, deps)
+}
+
 func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, 405, errors.New("method not allowed"))

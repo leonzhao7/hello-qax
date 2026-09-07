@@ -53,6 +53,17 @@ type ProjectTask struct {
 	Raw           any        `json:"raw,omitempty"`
 }
 
+// ComponentDependency records how a project references a component: the
+// component purl, the source that introduced it, and the dependency path.
+type ComponentDependency struct {
+	ID        int64     `json:"id"`
+	ProjectID int64     `json:"project_id"`
+	PURL      string    `json:"purl"`
+	Source    string    `json:"source,omitempty"`
+	Path      string    `json:"path,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // Project is an application/project and the components it uses.
 type Project struct {
 	ID             int64         `json:"id"`

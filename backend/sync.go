@@ -264,6 +264,159 @@ func fetchProjectComponents(ctx context.Context, client *HTTPClient, provider st
 	return components, nil
 }
 
+type fileTreeNode struct {
+	ID            string         `json:"id"`
+	Path          string         `json:"path"`
+	Name          string         `json:"name"`
+	ParentID      string         `json:"parentId"`
+	IsLeaf        bool           `json:"isLeaf"`
+	Type          string         `json:"type"`
+	ChildFileTree []fileTreeNode `json:"childFileTree"`
+}
+
+type fileTreeResponse struct {
+	Code    int          `json:"code"`
+	Message string       `json:"message"`
+	Data    fileTreeNode `json:"data"`
+}
+
+type componentDependencyItem struct {
+	Source      string `json:"source"`
+	SourceType  string `json:"sourceType"`
+	ModuleName  string `json:"moduleName"`
+	VersionNo   string `json:"versionNo"`
+	MatchedType string `json:"matchedType"`
+	Path        string `json:"path"`
+	DeclareLine string `json:"declareLine"`
+	DeclareStr  string `json:"declareStr"`
+}
+
+type componentDependencyResponse struct {
+	Code    int                       `json:"code"`
+	Message string                    `json:"message"`
+	Data    []componentDependencyItem `json:"data"`
+}
+
+func findPomFiles(node fileTreeNode) []fileTreeNode {
+	var pomFiles []fileTreeNode
+	if node.IsLeaf && node.Type == "file" && strings.HasSuffix(strings.ToLower(node.Name), "pom.xml") {
+		pomFiles = append(pomFiles, node)
+	}
+	for _, child := range node.ChildFileTree {
+		pomFiles = append(pomFiles, findPomFiles(child)...)
+	}
+	return pomFiles
+}
+
+func fetchProjectDependencies(ctx context.Context, client *HTTPClient, projectID int64) ([]ComponentDependency, error) {
+	fileTreePath := fmt.Sprintf("/api/resultTree/file/%d", projectID)
+	var treeResponse fileTreeResponse
+	if err := client.GetJSON(ctx, fileTreePath, &treeResponse); err != nil {
+		return nil, fmt.Errorf("fetch file tree for project %d: %w", projectID, err)
+	}
+	if err := providerResponseError("file tree", treeResponse.Code, treeResponse.Message); err != nil {
+		return nil, err
+	}
+
+	pomFiles := findPomFiles(treeResponse.Data)
+	if len(pomFiles) == 0 {
+		return []ComponentDependency{}, nil
+	}
+
+	var allDependencies []ComponentDependency
+	for _, pomFile := range pomFiles {
+		depPath := fmt.Sprintf("/api/resultTree/list/file/%d?pathId=%s", projectID, pomFile.ID)
+		var depResponse componentDependencyResponse
+		if err := client.GetJSON(ctx, depPath, &depResponse); err != nil {
+			return nil, fmt.Errorf("fetch dependencies for file %s: %w", pomFile.ID, err)
+		}
+		if err := providerResponseError("component dependencies", depResponse.Code, depResponse.Message); err != nil {
+			return nil, err
+		}
+
+		for _, item := range depResponse.Data {
+			allDependencies = append(allDependencies, ComponentDependency{
+				ProjectID: projectID,
+				PURL:      item.Source,
+				Source:    item.Path,
+				Path:      item.DeclareStr,
+			})
+		}
+	}
+
+	return allDependencies, nil
+}
+
+type componentTreeNode struct {
+	ID                   string              `json:"id"`
+	Path                 string              `json:"path"`
+	Name                 string              `json:"name"`
+	ParentID             string              `json:"parentId"`
+	IsLeaf               bool                `json:"isLeaf"`
+	Type                 string              `json:"type"`
+	ChildComponentTree   []componentTreeNode `json:"childComponentTree"`
+}
+
+type dependencyTreeNode struct {
+	Type      string              `json:"type"`
+	Path      string              `json:"path"`
+	Name      string              `json:"name"`
+	ParentID  string              `json:"parentId"`
+	IsLeaf    bool                `json:"isLeaf"`
+	TreeNodes []componentTreeNode `json:"treeNodes"`
+}
+
+type dependencyTreeResponse struct {
+	Code    int                 `json:"code"`
+	Message string              `json:"message"`
+	Data    dependencyTreeNode  `json:"data"`
+}
+
+func extractIntroducedBy(path string) string {
+	if !strings.Contains(path, ">") {
+		return ""
+	}
+	parts := strings.Split(path, ">")
+	if len(parts) < 2 {
+		return ""
+	}
+	// Find the last component before the final one
+	return strings.TrimSpace(parts[len(parts)-2])
+}
+
+func collectComponentDependencies(node componentTreeNode, dependencies *[]ComponentDependency, projectID int64) {
+	if node.Name != "" {
+		introducedBy := extractIntroducedBy(node.Path)
+		*dependencies = append(*dependencies, ComponentDependency{
+			ProjectID: projectID,
+			PURL:      node.Name,
+			Source:    introducedBy,
+			Path:      node.Path,
+		})
+	}
+	for _, child := range node.ChildComponentTree {
+		collectComponentDependencies(child, dependencies, projectID)
+	}
+}
+
+func fetchProjectDependencyTree(ctx context.Context, client *HTTPClient, projectID int64) ([]ComponentDependency, error) {
+	treePath := fmt.Sprintf("/api/resultTree/dependence/%d", projectID)
+	var treeResponse dependencyTreeResponse
+	if err := client.GetJSON(ctx, treePath, &treeResponse); err != nil {
+		return nil, fmt.Errorf("fetch dependency tree for project %d: %w", projectID, err)
+	}
+	if err := providerResponseError("dependency tree", treeResponse.Code, treeResponse.Message); err != nil {
+		return nil, err
+	}
+
+	var allDependencies []ComponentDependency
+	for _, treeNode := range treeResponse.Data.TreeNodes {
+		collectComponentDependencies(treeNode, &allDependencies, projectID)
+	}
+
+	return allDependencies, nil
+}
+
 // SyncSubjects imports the subject/project list exposed by the provider's
 // subject API. This endpoint intentionally uses its own request contract
 // instead of the configurable generic project endpoint.
@@ -318,9 +471,10 @@ func (s *SyncService) syncSubjects(ctx context.Context, provider string, logFn S
 	}
 
 	type subjectRecord struct {
-		project    Project
-		tasks      []ProjectTask
-		components []Component
+		project      Project
+		tasks        []ProjectTask
+		components   []Component
+		dependencies []ComponentDependency
 	}
 	records := make([]subjectRecord, 0, len(allSubjects))
 	for _, item := range allSubjects {
@@ -336,6 +490,7 @@ func (s *SyncService) syncSubjects(ctx context.Context, provider string, logFn S
 			return 0, err
 		}
 		var components []Component
+		var dependencies []ComponentDependency
 		for _, task := range tasks {
 			if task.ProjectID == 0 {
 				continue
@@ -345,9 +500,24 @@ func (s *SyncService) syncSubjects(ctx context.Context, provider string, logFn S
 				emitSyncLog(logFn, "error", project.Name, "获取项目组件失败: "+err.Error(), 0)
 				return 0, err
 			}
+			dependencies, err = fetchProjectDependencies(ctx, client, task.ProjectID)
+			if err != nil {
+				emitSyncLog(logFn, "warn", project.Name, "获取组件依赖信息失败: "+err.Error(), 0)
+				// Continue even if dependency fetch fails
+			} else {
+				emitSyncLog(logFn, "info", project.Name, fmt.Sprintf("获取到 %d 条组件依赖信息", len(dependencies)), 0)
+			}
+			treeDeps, err := fetchProjectDependencyTree(ctx, client, task.ProjectID)
+			if err != nil {
+				emitSyncLog(logFn, "warn", project.Name, "获取组件依赖树失败: "+err.Error(), 0)
+				// Continue even if dependency tree fetch fails
+			} else {
+				emitSyncLog(logFn, "info", project.Name, fmt.Sprintf("获取到 %d 条组件依赖树信息", len(treeDeps)), 0)
+				dependencies = append(dependencies, treeDeps...)
+			}
 			break
 		}
-		records = append(records, subjectRecord{project: project, tasks: tasks, components: components})
+		records = append(records, subjectRecord{project: project, tasks: tasks, components: components, dependencies: dependencies})
 		emitSyncLog(logFn, "success", project.Name, fmt.Sprintf("项目数据获取完成，共 %d 个组件", len(components)), len(components))
 	}
 
@@ -374,6 +544,11 @@ func (s *SyncService) syncSubjects(ctx context.Context, provider string, logFn S
 				return 0, err
 			}
 			if _, err := tx.Exec(`INSERT OR IGNORE INTO project_components(project_id,component_id) VALUES(?,?)`, projectID, componentID); err != nil {
+				return 0, err
+			}
+		}
+		if len(record.dependencies) > 0 {
+			if err := s.Store.ReplaceProjectDependencies(tx, projectID, record.dependencies); err != nil {
 				return 0, err
 			}
 		}

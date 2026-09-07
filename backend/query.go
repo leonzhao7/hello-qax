@@ -295,6 +295,29 @@ func (s *Store) projectTasks(id int64) ([]ProjectTask, error) {
 	return out, rows.Err()
 }
 
+func (s *Store) ProjectDependencies(id int64) ([]ComponentDependency, error) {
+	rows, err := s.DB.Query(`SELECT id,project_id,purl,source,path,created_at FROM project_component_dependencies WHERE project_id=? ORDER BY path,purl,id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ComponentDependency{}
+	for rows.Next() {
+		var dep ComponentDependency
+		var source, path, created sql.NullString
+		if err := rows.Scan(&dep.ID, &dep.ProjectID, &dep.PURL, &source, &path, &created); err != nil {
+			return nil, err
+		}
+		dep.Source = source.String
+		dep.Path = path.String
+		if t := parseTime(created.String); t != nil {
+			dep.CreatedAt = *t
+		}
+		out = append(out, dep)
+	}
+	return out, rows.Err()
+}
+
 func setProjectTasks(project *Project, tasks []ProjectTask) {
 	project.Tasks = tasks
 	if len(tasks) == 0 {

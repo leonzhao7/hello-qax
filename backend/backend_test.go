@@ -103,12 +103,12 @@ func TestSyncSubjects(t *testing.T) {
 		client := NewHTTPClient(cfg)
 		client.Client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			requestCount++
-			if r.Method != http.MethodPost {
-				t.Fatalf("unexpected method: %s", r.Method)
-			}
 			var payload []byte
 			switch r.URL.Path {
 			case "/api/subject/list":
+				if r.Method != http.MethodPost {
+					t.Fatalf("unexpected method for subject/list: %s", r.Method)
+				}
 				if r.URL.RawQuery != "page=0&size=10&sort=createTime,id,desc" {
 					t.Fatalf("unexpected subject query: %s", r.URL.RawQuery)
 				}
@@ -118,6 +118,9 @@ func TestSyncSubjects(t *testing.T) {
 				}
 				payload = []byte(`{"code":1,"message":"SUCCESS","data":{"pageIndex":0,"pageSize":10,"total":1,"content":[{"id":458,"uuid":"12345678-abde-faeg-qetg-qetgqetgqetg","creator":"admin","name":"test-subject","createTime":"2025-1029 16:01:22"}]}}`)
 			case "/api/project-task-view/list":
+				if r.Method != http.MethodPost {
+					t.Fatalf("unexpected method for task-view/list: %s", r.Method)
+				}
 				if r.URL.RawQuery != "page=0&size=10&sort=taskEndTime,desc&sort=createTime,desc" {
 					t.Fatalf("unexpected task query: %s", r.URL.RawQuery)
 				}
@@ -130,6 +133,9 @@ func TestSyncSubjects(t *testing.T) {
 				}
 				payload = []byte(`{"code":1,"message":"SUCCESS","data":{"pageIndex":0,"pageSize":10,"total":2,"content":[{"projectId":830,"taskBeginTime":"2026-09-02 17:41:31","taskEndTime":"2026-09-02 17:42:39","taskStatus":2,"taskId":4881,"codeName":"uat-test-subject","codeId":829},{"projectId":700,"taskBeginTime":"2026-08-01 12:00:00","taskEndTime":"2026-08-01 12:02:00","taskStatus":2,"taskId":4000,"codeName":"old-subject","codeId":699}]}}`)
 			case "/api/component/list/830":
+				if r.Method != http.MethodPost {
+					t.Fatalf("unexpected method for component/list: %s", r.Method)
+				}
 				page := r.URL.Query().Get("page")
 				expectedQuery := "page=" + page + "&size=15&sort=level,asc"
 				if (page != "0" && page != "1") || r.URL.RawQuery != expectedQuery {
@@ -153,6 +159,24 @@ func TestSyncSubjects(t *testing.T) {
 					items = append(items, map[string]any{"componentName": fmt.Sprintf("component-%02d", i), "componentId": fmt.Sprintf("component-id-%02d", i), "versionNo": "3.2.4"})
 				}
 				payload, _ = json.Marshal(map[string]any{"code": 1, "message": "SUCCESS", "data": map[string]any{"pageIndex": pageIndex, "pageSize": 15, "total": 16, "content": items}})
+			case "/api/resultTree/file/830":
+				if r.Method != http.MethodGet {
+					t.Fatalf("unexpected method for resultTree/file: %s", r.Method)
+				}
+				payload = []byte(`{"code":1,"message":"SUCCESS","data":{"id":"root","path":"Source","name":"Source","parentId":"0","isLeaf":false,"type":"dir","childFileTree":[{"id":"pom-file-1","path":"Source/pom.xml","name":"pom.xml","parentId":"root","isLeaf":true,"type":"file"}]}}`)
+			case "/api/resultTree/list/file/830":
+				if r.Method != http.MethodGet {
+					t.Fatalf("unexpected method for resultTree/list/file: %s", r.Method)
+				}
+				if r.URL.Query().Get("pathId") != "pom-file-1" {
+					t.Fatalf("unexpected pathId: %s", r.URL.Query().Get("pathId"))
+				}
+				payload = []byte(`{"code":1,"message":"SUCCESS","data":[{"source":"com.example:test-lib:1.0.0","sourceType":"直接来源","moduleName":"test-lib","versionNo":"1.0.0","matchedType":"FileDependency","path":"Source/pom.xml","declareLine":"10-15","declareStr":"<dependency>...</dependency>"},{"source":"org.apache:commons-lang3:3.12.0","sourceType":"传递依赖","moduleName":"commons-lang3","versionNo":"3.12.0","matchedType":"FileDependency","path":"Source/pom.xml","declareLine":"16-20","declareStr":"<dependency>...</dependency>"}]}`)
+			case "/api/resultTree/dependence/830":
+				if r.Method != http.MethodGet {
+					t.Fatalf("unexpected method for resultTree/dependence: %s", r.Method)
+				}
+				payload = []byte(`{"code":1,"message":"SUCCESS","data":{"type":"project","path":"test-subject","name":"test-subject","parentId":"0","isLeaf":false,"treeNodes":[{"id":"comp-1","path":"test-subject > component-00","name":"component-00","parentId":"root","isLeaf":false,"type":"component","childComponentTree":[{"id":"comp-1-1","path":"test-subject > component-00 > sub-dep-a","name":"sub-dep-a","parentId":"comp-1","isLeaf":true,"type":"component","childComponentTree":[]}]},{"id":"comp-2","path":"test-subject > component-01","name":"component-01","parentId":"root","isLeaf":true,"type":"component","childComponentTree":[]}]}}`)
 			default:
 				t.Fatalf("unexpected request: %s?%s", r.URL.Path, r.URL.RawQuery)
 			}
@@ -180,7 +204,7 @@ func TestSyncSubjects(t *testing.T) {
 		t.Fatalf("subject create time not persisted: %s", projects[0].CreatedAt)
 	}
 	project := projects[0]
-	if requestCount != 4 {
+	if requestCount != 7 {
 		t.Fatalf("unexpected request count: %d", requestCount)
 	}
 	if project.ProjectID != 830 || project.TaskID != 4881 || project.CodeID != 829 || project.CodeName != "uat-test-subject" || project.TaskStatus != 2 {
@@ -198,6 +222,52 @@ func TestSyncSubjects(t *testing.T) {
 	var taskCount int
 	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM project_tasks WHERE project_id=?`, project.ID).Scan(&taskCount); err != nil || taskCount != 2 {
 		t.Fatalf("task rows not stored: count=%d err=%v", taskCount, err)
+	}
+
+	var depCount int
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM project_component_dependencies WHERE project_id=?`, project.ID).Scan(&depCount); err != nil || depCount != 5 {
+		t.Fatalf("dependency rows not stored: count=%d err=%v", depCount, err)
+	}
+	var deps []ComponentDependency
+	rows, err := store.DB.Query(`SELECT purl, source, path FROM project_component_dependencies WHERE project_id=? ORDER BY purl`, project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var dep ComponentDependency
+		if err := rows.Scan(&dep.PURL, &dep.Source, &dep.Path); err != nil {
+			t.Fatal(err)
+		}
+		deps = append(deps, dep)
+	}
+	if len(deps) != 5 {
+		t.Fatalf("expected 5 dependencies, got %d: %+v", len(deps), deps)
+	}
+	// Verify file-based dependencies
+	if deps[0].PURL != "com.example:test-lib:1.0.0" || deps[0].Source != "Source/pom.xml" || deps[0].Path != "<dependency>...</dependency>" {
+		t.Fatalf("unexpected first dependency: %+v", deps[0])
+	}
+	// Verify tree-based dependencies
+	foundComponent00 := false
+	foundComponent01 := false
+	foundSubDepA := false
+	for _, dep := range deps {
+		if dep.PURL == "component-00" && dep.Source == "test-subject" && dep.Path == "test-subject > component-00" {
+			foundComponent00 = true
+		}
+		if dep.PURL == "component-01" && dep.Source == "test-subject" && dep.Path == "test-subject > component-01" {
+			foundComponent01 = true
+		}
+		if dep.PURL == "sub-dep-a" && dep.Source == "component-00" && dep.Path == "test-subject > component-00 > sub-dep-a" {
+			foundSubDepA = true
+		}
+	}
+	if !foundComponent00 || !foundComponent01 || !foundSubDepA {
+		t.Fatalf("tree dependencies not found: component-00=%v component-01=%v sub-dep-a=%v", foundComponent00, foundComponent01, foundSubDepA)
+	}
+	if deps[3].PURL != "org.apache:commons-lang3:3.12.0" || deps[3].Source != "Source/pom.xml" {
+		t.Fatalf("second file dependency not persisted correctly: %+v", deps[3])
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/projects?view=summary&limit=10", nil)

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { motion } from "framer-motion"
-import { AlertCircle, ArrowUpRight, Boxes, ChevronLeft, ChevronRight, RefreshCw, ScanLine, ScrollText, Server } from "lucide-react"
+import { AlertCircle, ArrowUpRight, Boxes, ChevronLeft, ChevronRight, Eye, RefreshCw, ScanLine, ScrollText, Server } from "lucide-react"
 import { PageHeader } from "@/components/shared/PageHeader"
 import { Panel, PanelHeader, PanelBody } from "@/components/ui/panel"
 import { Button } from "@/components/ui/button"
@@ -107,14 +107,12 @@ function AppRow({ app, onOpen }: { app: Application; onOpen: () => void }) {
   const health = HEALTH_META[app.health]
 
   return (
-    <motion.button
+    <motion.div
       layout
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32 }}
-      type="button"
-      onClick={onOpen}
-      className="group grid w-full cursor-pointer grid-cols-[minmax(180px,1.5fr)_minmax(140px,1fr)_90px_minmax(160px,1fr)_minmax(100px,0.7fr)_minmax(160px,1fr)_36px] items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-accent-soft/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+      className="group grid w-full grid-cols-[minmax(180px,1.5fr)_minmax(140px,1fr)_90px_minmax(160px,1fr)_minmax(100px,0.7fr)_minmax(160px,1fr)_48px] items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-accent-soft/60"
     >
       <div className="flex min-w-0 items-center gap-3">
         <span className="relative flex h-2.5 w-2.5 shrink-0">
@@ -142,14 +140,62 @@ function AppRow({ app, onOpen }: { app: Application; onOpen: () => void }) {
       <time dateTime={app.createdAt} className="tnum font-mono text-xs text-muted">
         {formatCreatedAt(app.createdAt)}
       </time>
-      <ChevronRight className="h-4 w-4 text-faint transition-transform group-hover:translate-x-0.5" />
-    </motion.button>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          onOpen()
+        }}
+        className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-muted transition-colors hover:border-line-strong hover:bg-accent-soft hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        aria-label="查看详情"
+      >
+        <Eye className="h-4 w-4" />
+      </button>
+    </motion.div>
   )
+}
+
+interface ComponentDependency {
+  id: number
+  project_id: number
+  purl: string
+  source: string
+  path: string
+  created_at: string
 }
 
 function AppDetail({ app, onClose }: { app: Application | null; onClose: () => void }) {
   const toast = useToast()
   const health = app ? HEALTH_META[app.health] : null
+  const [dependencies, setDependencies] = useState<ComponentDependency[]>([])
+  const [loadingDeps, setLoadingDeps] = useState(false)
+
+  useEffect(() => {
+    if (!app) {
+      setDependencies([])
+      return
+    }
+
+    const fetchDependencies = async () => {
+      setLoadingDeps(true)
+      try {
+        const depsResponse = await fetch(`/api/projects/${app.id}/dependencies`)
+        if (depsResponse.ok) {
+          const deps = await depsResponse.json()
+          setDependencies(Array.isArray(deps) ? deps : [])
+        } else {
+          setDependencies([])
+        }
+      } catch (error) {
+        console.error("Failed to fetch dependencies:", error)
+        setDependencies([])
+      } finally {
+        setLoadingDeps(false)
+      }
+    }
+
+    fetchDependencies()
+  }, [app])
 
   return (
     <Modal open={!!app} onOpenChange={(o) => !o && onClose()} className="max-w-3xl">
@@ -199,42 +245,43 @@ function AppDetail({ app, onClose }: { app: Application | null; onClose: () => v
 
             <div className="mt-6">
               <PanelHeader
-                title="关键依赖 · Key Dependencies"
+                title="组件依赖列表 · Component Dependencies"
                 icon={<Boxes className="h-3.5 w-3.5" />}
                 className="mb-3 rounded-md border px-4"
               />
-              <div className="space-y-2">
-                {app.dependencies.map((depId) => {
-                  const c = componentById(depId)
-                  if (!c) return null
-                  const direct = vulnsOf(depId)
-                  const sev = direct.length > 0 ? direct[0].severity : null
-                  return (
+              {loadingDeps ? (
+                <div className="py-8 text-center font-mono text-xs text-faint">正在加载依赖信息...</div>
+              ) : dependencies.length === 0 ? (
+                <div className="py-8 text-center font-mono text-xs text-faint">暂无依赖信息</div>
+              ) : (
+                <div className="space-y-2">
+                  {dependencies.map((dep, index) => (
                     <div
-                      key={depId}
-                      className="flex items-center gap-4 rounded-md border border-line bg-surface-2/40 px-4 py-3 transition-colors hover:border-line-strong"
+                      key={`${dep.purl}-${index}`}
+                      className="flex items-start gap-4 rounded-md border border-line bg-surface-2/40 px-4 py-3 transition-colors hover:border-line-strong"
                     >
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface font-mono text-xs font-bold text-accent">
-                        {c.name.charAt(0).toUpperCase()}
+                        {dep.purl.charAt(0).toUpperCase()}
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-mono text-xs font-semibold text-foreground">
-                          {c.name}
+                          {dep.purl}
                         </p>
-                        <p className="truncate font-mono text-[10px] text-faint">{c.groupId}</p>
+                        {dep.source && (
+                          <p className="mt-0.5 truncate text-[10px] text-muted">
+                            引入方: {dep.source}
+                          </p>
+                        )}
+                        {dep.path && (
+                          <p className="mt-0.5 truncate font-mono text-[10px] text-faint" title={dep.path}>
+                            {dep.path}
+                          </p>
+                        )}
                       </div>
-                      <span className="tnum shrink-0 font-mono text-[11px] text-muted">v{c.version}</span>
-                      {sev ? (
-                        <SeverityBadge severity={sev} />
-                      ) : (
-                        <Badge variant="safe" dot>
-                          无漏洞
-                        </Badge>
-                      )}
                     </div>
-                  )
-                })}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </PanelBody>
 
@@ -448,14 +495,14 @@ export default function ApplicationsPage() {
       ) : (
         <Panel className="overflow-x-auto">
           <div className="min-w-[1080px]">
-            <div className="grid grid-cols-[minmax(180px,1.5fr)_minmax(140px,1fr)_90px_minmax(160px,1fr)_minmax(100px,0.7fr)_minmax(160px,1fr)_36px] gap-4 border-b border-line px-5 py-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
+            <div className="grid grid-cols-[minmax(180px,1.5fr)_minmax(140px,1fr)_90px_minmax(160px,1fr)_minmax(100px,0.7fr)_minmax(160px,1fr)_48px] gap-4 border-b border-line px-5 py-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
               <span>项目</span>
               <span>代码</span>
               <span>组件数量</span>
               <span>最后任务时间</span>
               <span>创建者</span>
               <span>创建时间</span>
-              <span />
+              <span>操作</span>
             </div>
             <div className="divide-y divide-line">
               {applications.map((app) => (
