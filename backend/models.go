@@ -33,6 +33,7 @@ type Component struct {
 	License         string          `json:"license,omitempty"`
 	Raw             any             `json:"raw,omitempty"`
 	Vulnerabilities []Vulnerability `json:"vulnerabilities,omitempty"`
+	ProjectCount    int             `json:"project_count"`
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
 }

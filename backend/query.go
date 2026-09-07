@@ -104,6 +104,9 @@ func (s *Store) SearchComponents(q url.Values) (Page, error) {
 		where = append(where, "c.provider=?")
 		args = append(args, x)
 	}
+	if x := strings.ToLower(q.Get("project_linked")); x == "true" || x == "1" {
+		where = append(where, "EXISTS (SELECT 1 FROM project_components pc WHERE pc.component_id=c.id)")
+	}
 	if x := q.Get("vulnerability_id"); x != "" {
 		where = append(where, "EXISTS (SELECT 1 FROM component_vulnerabilities cv WHERE cv.component_id=c.id AND cv.vulnerability_id=?)")
 		args = append(args, x)
@@ -143,6 +146,9 @@ func (s *Store) SearchComponents(q url.Values) (Page, error) {
 			return p, err
 		}
 		out[i].Vulnerabilities = vulns
+		if err := s.DB.QueryRow(`SELECT COUNT(*) FROM project_components WHERE component_id=?`, out[i].ID).Scan(&out[i].ProjectCount); err != nil {
+			return p, err
+		}
 	}
 	p.Items = out
 	return p, nil
@@ -338,6 +344,10 @@ func (s *Store) GetComponent(id int64) (Component, error) {
 		c.UpdatedAt = *t
 	}
 	c.Vulnerabilities, err = s.componentVulnerabilities(id)
+	if err != nil {
+		return c, err
+	}
+	err = s.DB.QueryRow(`SELECT COUNT(*) FROM project_components WHERE component_id=?`, id).Scan(&c.ProjectCount)
 	return c, err
 }
 

@@ -330,10 +330,10 @@ export default function ApplicationsPage() {
         <Panel className="overflow-x-auto">
           <div className="min-w-[1080px]">
             <div className="grid grid-cols-[minmax(180px,1.5fr)_minmax(140px,1fr)_90px_minmax(160px,1fr)_minmax(100px,0.7fr)_minmax(160px,1fr)_36px] gap-4 border-b border-line px-5 py-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
-              <span>项目名称</span>
-              <span>代码名称</span>
+              <span>项目</span>
+              <span>代码</span>
               <span>组件数量</span>
-              <span>最后任务开始时间</span>
+              <span>最后任务时间</span>
               <span>创建者</span>
               <span>创建时间</span>
               <span />

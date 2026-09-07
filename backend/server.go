@@ -327,7 +327,7 @@ func (s *Server) components(w http.ResponseWriter, r *http.Request) {
 		if items, ok := p.Items.([]Component); ok {
 			summary := make([]map[string]any, 0, len(items))
 			for _, c := range items {
-				summary = append(summary, map[string]any{"id": c.ID, "external_id": c.ExternalID, "provider": c.Provider, "name": c.Name, "group": c.Group, "ecosystem": c.Ecosystem, "version": c.Version, "latest_version": c.LatestVersion, "vulnerability_count": len(c.Vulnerabilities)})
+				summary = append(summary, map[string]any{"id": c.ID, "external_id": c.ExternalID, "provider": c.Provider, "name": c.Name, "group": c.Group, "ecosystem": c.Ecosystem, "version": c.Version, "latest_version": c.LatestVersion, "description": c.Description, "license": c.License, "project_count": c.ProjectCount, "vulnerability_count": len(c.Vulnerabilities), "updated_at": c.UpdatedAt})
 			}
 			p.Items = summary
 		}

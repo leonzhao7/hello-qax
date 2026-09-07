@@ -70,6 +70,14 @@ func TestSyncAndSearch(t *testing.T) {
 	if len(components.Items.([]Component)[0].Vulnerabilities) != 1 {
 		t.Fatal("component vulnerability relation missing")
 	}
+	linked, err := store.SearchComponents(url.Values{"project_linked": []string{"true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkedItems := linked.Items.([]Component)
+	if linked.Total != 1 || len(linkedItems) != 1 || linkedItems[0].ExternalID != "pkg-1" || linkedItems[0].ProjectCount != 1 {
+		t.Fatalf("project-linked component filter failed: %+v", linked)
+	}
 	projects, err := store.SearchProjects(url.Values{"component": []string{"demo"}})
 	if err != nil {
 		t.Fatal(err)
@@ -314,5 +322,30 @@ func TestServerRoutes(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"items":[]`) {
 		t.Fatalf("summary response: %d %s", rec.Code, rec.Body.String())
+	}
+
+	tx, err := store.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectID, err := store.UpsertProject(tx, Project{ExternalID: "summary-project", Provider: "default", Name: "summary-project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	componentID, err := store.UpsertComponent(tx, Component{ExternalID: "summary-component", Provider: "default", Name: "summary-component", Ecosystem: "java", Version: "1.0.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(`INSERT INTO project_components(project_id,component_id) VALUES(?,?)`, projectID, componentID); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/components?view=summary&project_linked=true", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"project_count":1`) || !strings.Contains(rec.Body.String(), `"name":"summary-component"`) {
+		t.Fatalf("linked component summary response: %d %s", rec.Code, rec.Body.String())
 	}
 }
