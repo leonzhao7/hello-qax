@@ -167,10 +167,28 @@ func timeFromString(value string) time.Time {
 }
 
 const (
-	subjectListPath = "/api/subject/list?page=0&size=10&sort=createTime,id,desc"
+	subjectListPath = "/api/subject/list"
 	taskListPath    = "/api/project-task-view/list?page=0&size=10&sort=taskEndTime,desc&sort=createTime,desc"
+	subjectSize     = 10
 	componentSize   = 15
 )
+
+type SyncLog struct {
+	Kind      string    `json:"kind"`
+	Level     string    `json:"level,omitempty"`
+	Project   string    `json:"project,omitempty"`
+	Message   string    `json:"message,omitempty"`
+	Count     int       `json:"count,omitempty"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+type SyncLogFunc func(SyncLog)
+
+func emitSyncLog(logFn SyncLogFunc, level, project, message string, count int) {
+	if logFn != nil {
+		logFn(SyncLog{Kind: "log", Level: level, Project: project, Message: message, Count: count, Timestamp: time.Now().UTC()})
+	}
+}
 
 type providerPageResponse struct {
 	Code    int    `json:"code"`
@@ -250,6 +268,14 @@ func fetchProjectComponents(ctx context.Context, client *HTTPClient, provider st
 // subject API. This endpoint intentionally uses its own request contract
 // instead of the configurable generic project endpoint.
 func (s *SyncService) SyncSubjects(ctx context.Context, provider string) (int, error) {
+	return s.syncSubjects(ctx, provider, nil)
+}
+
+func (s *SyncService) SyncSubjectsWithLog(ctx context.Context, provider string, logFn SyncLogFunc) (int, error) {
+	return s.syncSubjects(ctx, provider, logFn)
+}
+
+func (s *SyncService) syncSubjects(ctx context.Context, provider string, logFn SyncLogFunc) (int, error) {
 	cfg, err := s.Store.GetProvider(provider)
 	if err != nil {
 		return 0, err
@@ -262,12 +288,33 @@ func (s *SyncService) SyncSubjects(ctx context.Context, provider string) (int, e
 		factory = NewHTTPClient
 	}
 	client := factory(cfg)
-	var response providerPageResponse
-	if err := client.PostJSON(ctx, subjectListPath, map[string]string{"searchMode": "QUICK"}, &response); err != nil {
-		return 0, err
-	}
-	if err := providerResponseError("subject", response.Code, response.Message); err != nil {
-		return 0, err
+	allSubjects := make([]map[string]any, 0)
+	page := 0
+	for {
+		listPath := fmt.Sprintf("%s?page=%d&size=%d&sort=createTime,id,desc", subjectListPath, page, subjectSize)
+		var response providerPageResponse
+		if err := client.PostJSON(ctx, listPath, map[string]string{"searchMode": "QUICK"}, &response); err != nil {
+			return 0, err
+		}
+		if err := providerResponseError("subject", response.Code, response.Message); err != nil {
+			return 0, err
+		}
+		allSubjects = append(allSubjects, response.Data.Content...)
+		emitSyncLog(logFn, "info", "", fmt.Sprintf("已获取项目列表第 %d 页，累计 %d/%d 个项目", response.Data.PageIndex+1, len(allSubjects), response.Data.Total), len(response.Data.Content))
+		pageSize := response.Data.PageSize
+		if pageSize <= 0 {
+			pageSize = subjectSize
+		}
+		if len(response.Data.Content) == 0 ||
+			(response.Data.Total > 0 && len(allSubjects) >= response.Data.Total) ||
+			(response.Data.Total <= 0 && len(response.Data.Content) < pageSize) {
+			break
+		}
+		nextPage := response.Data.PageIndex + 1
+		if nextPage <= page {
+			nextPage = page + 1
+		}
+		page = nextPage
 	}
 
 	type subjectRecord struct {
@@ -275,14 +322,17 @@ func (s *SyncService) SyncSubjects(ctx context.Context, provider string) (int, e
 		tasks      []ProjectTask
 		components []Component
 	}
-	records := make([]subjectRecord, 0, len(response.Data.Content))
-	for _, item := range response.Data.Content {
+	records := make([]subjectRecord, 0, len(allSubjects))
+	for _, item := range allSubjects {
 		project := parseProject(item, provider)
 		if project.ExternalID == "" || project.Name == "" {
+			emitSyncLog(logFn, "warn", "", "跳过缺少标识或名称的项目", 0)
 			continue
 		}
+		emitSyncLog(logFn, "info", project.Name, "开始同步项目", 0)
 		tasks, err := fetchSubjectTasks(ctx, client, project.ExternalID)
 		if err != nil {
+			emitSyncLog(logFn, "error", project.Name, "获取项目任务失败: "+err.Error(), 0)
 			return 0, err
 		}
 		var components []Component
@@ -292,11 +342,13 @@ func (s *SyncService) SyncSubjects(ctx context.Context, provider string) (int, e
 			}
 			components, err = fetchProjectComponents(ctx, client, provider, task.ProjectID)
 			if err != nil {
+				emitSyncLog(logFn, "error", project.Name, "获取项目组件失败: "+err.Error(), 0)
 				return 0, err
 			}
 			break
 		}
 		records = append(records, subjectRecord{project: project, tasks: tasks, components: components})
+		emitSyncLog(logFn, "success", project.Name, fmt.Sprintf("项目数据获取完成，共 %d 个组件", len(components)), len(components))
 	}
 
 	tx, err := s.Store.DB.BeginTx(ctx, nil)
@@ -330,6 +382,7 @@ func (s *SyncService) SyncSubjects(ctx context.Context, provider string) (int, e
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	emitSyncLog(logFn, "success", "", "应用同步完成", n)
 	return n, nil
 }
 

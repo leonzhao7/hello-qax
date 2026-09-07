@@ -30,6 +30,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/providers/", s.provider)
 	mux.HandleFunc("/api/sync", s.syncAll)
 	mux.HandleFunc("/api/sync/", s.syncResource)
+	mux.HandleFunc("/api/sync/subjects/logs", s.syncSubjectsLogs)
 	mux.HandleFunc("/api/vulnerabilities", s.vulnerabilities)
 	mux.HandleFunc("/api/vulnerabilities/", s.vulnerability)
 	mux.HandleFunc("/api/components", s.components)
@@ -38,6 +39,34 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/projects/", s.project)
 	mux.Handle("/", frontendHandler())
 	return cors(mux)
+}
+
+func (s *Server) syncSubjectsLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	encoder := json.NewEncoder(w)
+	flush := func() {
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}
+	writeEvent := func(event SyncLog) {
+		_ = encoder.Encode(event)
+		flush()
+	}
+	count, err := s.Sync.SyncSubjectsWithLog(r.Context(), DefaultProviderName, writeEvent)
+	if err != nil {
+		writeEvent(SyncLog{Kind: "error", Level: "error", Message: err.Error(), Timestamp: time.Now().UTC()})
+		return
+	}
+	writeEvent(SyncLog{Kind: "result", Level: "success", Count: count, Message: "应用同步完成", Timestamp: time.Now().UTC()})
 }
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

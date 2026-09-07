@@ -222,6 +222,70 @@ func TestSyncSubjects(t *testing.T) {
 	}
 }
 
+func TestSyncSubjectsFetchesEveryPageAndLogsEveryProject(t *testing.T) {
+	store, err := OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.SaveProvider(ProviderConfig{Name: "paged-provider", BaseURL: "http://provider"}); err != nil {
+		t.Fatal(err)
+	}
+
+	subjectPages := []string{}
+	taskRequests := 0
+	sync := NewSyncService(store)
+	sync.NewClient = func(cfg ProviderConfig) *HTTPClient {
+		client := NewHTTPClient(cfg)
+		client.Client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			var payload string
+			switch r.URL.Path {
+			case "/api/subject/list":
+				page := r.URL.Query().Get("page")
+				if r.URL.Query().Get("size") != "10" || r.URL.Query()["sort"][0] != "createTime,id,desc" {
+					t.Fatalf("unexpected subject query: %s", r.URL.RawQuery)
+				}
+				subjectPages = append(subjectPages, page)
+				switch page {
+				case "0":
+					payload = `{"code":1,"data":{"pageIndex":0,"pageSize":1,"total":2,"content":[{"uuid":"subject-1","name":"project-1"}]}}`
+				case "1":
+					payload = `{"code":1,"data":{"pageIndex":1,"pageSize":1,"total":2,"content":[{"uuid":"subject-2","name":"project-2"}]}}`
+				default:
+					t.Fatalf("unexpected subject page: %s", page)
+				}
+			case "/api/project-task-view/list":
+				taskRequests++
+				payload = `{"code":1,"data":{"pageIndex":0,"pageSize":10,"total":0,"content":[]}}`
+			default:
+				t.Fatalf("unexpected request: %s?%s", r.URL.Path, r.URL.RawQuery)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(payload)), Header: make(http.Header)}, nil
+		})
+		return client
+	}
+
+	projectLogs := map[string]int{}
+	count, err := sync.SyncSubjectsWithLog(context.Background(), "paged-provider", func(entry SyncLog) {
+		if entry.Project != "" {
+			projectLogs[entry.Project]++
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 || strings.Join(subjectPages, ",") != "0,1" || taskRequests != 2 {
+		t.Fatalf("count=%d pages=%v task requests=%d", count, subjectPages, taskRequests)
+	}
+	if projectLogs["project-1"] == 0 || projectLogs["project-2"] == 0 {
+		t.Fatalf("missing project logs: %#v", projectLogs)
+	}
+	projects, err := store.SearchProjects(url.Values{"limit": []string{"10"}})
+	if err != nil || projects.Total != 2 {
+		t.Fatalf("projects=%+v err=%v", projects, err)
+	}
+}
+
 func TestHTTPClientJSON(t *testing.T) {
 	client := NewHTTPClient(ProviderConfig{BaseURL: "http://provider", Cookie: "sid=1", Auth: "token"})
 	client.Client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
