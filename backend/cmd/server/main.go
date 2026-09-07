@@ -13,6 +13,8 @@ import (
 	"hello-qax/backend"
 )
 
+var defaultPort = "9527"
+
 func main() {
 	dbPath := os.Getenv("DB_PATH")
 	if dbPath == "" {
@@ -25,7 +27,7 @@ func main() {
 	defer store.Close()
 	addr := os.Getenv("ADDR")
 	if strings.TrimSpace(addr) == "" {
-		addr = ":" + envOr("PORT", "8080")
+		addr = ":" + envOr("PORT", defaultPort)
 	}
 	srv := &http.Server{Addr: addr, Handler: backend.NewServer(store).Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

@@ -14,15 +14,55 @@ go run ./cmd/server
 The SQLite driver uses CGO; ensure a C compiler is available (the default
 `CGO_ENABLED=1` Go setting is expected).
 
-Set `DB_PATH` (default `security.db`), `PORT` (default `8080`) or `ADDR` to
+Set `DB_PATH` (default `security.db`), `PORT` (default `9527`) or `ADDR` to
 change the listener.
+
+## Build a single-file release
+
+From the project root, run:
+
+```sh
+./build-release.sh
+```
+
+The script builds the frontend, embeds its static files into the Go server,
+and writes one executable to `release/hello-qax`. The executable serves both
+the frontend and backend API from the same address:
+
+```sh
+DB_PATH=/var/lib/hello-qax/security.db ./release/hello-qax
+```
+
+Set `OUTPUT` to choose a different output path, for example
+`OUTPUT=/tmp/hello-qax ./build-release.sh`.
+
+The packaged executable listens on port `9527` by default. Set `PORT` while
+building to change the embedded default:
+
+```sh
+PORT=8080 ./build-release.sh
+```
+
+The executable's runtime `PORT` or `ADDR` environment variable still takes
+precedence over this packaged default.
+
+Build the Windows x64 executable from Linux with MinGW-w64 installed:
+
+```sh
+./build-release.sh windows
+```
+
+This writes `release/hello-qax.exe`. Use `./build-release.sh all` to build both
+Linux and Windows versions. Because SQLite uses CGO, the Windows cross-build
+requires `x86_64-w64-mingw32-gcc`; set `WINDOWS_CC` if the compiler has a
+different name.
 
 ## API
 
 Configure the single provider:
 
 ```sh
-curl -X PUT localhost:8080/api/config \
+curl -X PUT localhost:9527/api/config \
   -H 'Content-Type: application/json' \
   -d '{"base_url":"https://scanner.example","headers":{"X-Tenant":"demo"}}'
 ```

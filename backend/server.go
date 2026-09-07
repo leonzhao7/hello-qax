@@ -36,6 +36,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/components/", s.component)
 	mux.HandleFunc("/api/projects", s.projects)
 	mux.HandleFunc("/api/projects/", s.project)
+	mux.Handle("/", frontendHandler())
 	return cors(mux)
 }
 func cors(next http.Handler) http.Handler {

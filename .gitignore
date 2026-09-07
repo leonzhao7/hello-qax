@@ -1,5 +1,9 @@
 node_modules/
 dist/
+release/
+!backend/web/dist/
+backend/web/dist/*
+!backend/web/dist/.gitkeep
 *.local
 .DS_Store
 *.pid
