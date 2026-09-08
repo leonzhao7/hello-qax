@@ -348,13 +348,13 @@ func fetchProjectDependencies(ctx context.Context, client *HTTPClient, projectID
 }
 
 type componentTreeNode struct {
-	ID                   string              `json:"id"`
-	Path                 string              `json:"path"`
-	Name                 string              `json:"name"`
-	ParentID             string              `json:"parentId"`
-	IsLeaf               bool                `json:"isLeaf"`
-	Type                 string              `json:"type"`
-	ChildComponentTree   []componentTreeNode `json:"childComponentTree"`
+	ID                 string              `json:"id"`
+	Path               string              `json:"path"`
+	Name               string              `json:"name"`
+	ParentID           string              `json:"parentId"`
+	IsLeaf             bool                `json:"isLeaf"`
+	Type               string              `json:"type"`
+	ChildComponentTree []componentTreeNode `json:"childComponentTree"`
 }
 
 type dependencyTreeNode struct {
@@ -367,9 +367,9 @@ type dependencyTreeNode struct {
 }
 
 type dependencyTreeResponse struct {
-	Code    int                 `json:"code"`
-	Message string              `json:"message"`
-	Data    dependencyTreeNode  `json:"data"`
+	Code    int                `json:"code"`
+	Message string             `json:"message"`
+	Data    dependencyTreeNode `json:"data"`
 }
 
 func extractIntroducedBy(path string) string {
@@ -382,6 +382,10 @@ func extractIntroducedBy(path string) string {
 	}
 	// Find the last component before the final one
 	return strings.TrimSpace(parts[len(parts)-2])
+}
+
+func isMavenRootNode(node componentTreeNode) bool {
+	return strings.EqualFold(strings.TrimSpace(node.Name), "maven") && strings.EqualFold(strings.TrimSpace(node.Path), "maven")
 }
 
 func collectComponentDependencies(node componentTreeNode, dependencies *[]ComponentDependency, projectID int64) {
@@ -399,6 +403,19 @@ func collectComponentDependencies(node componentTreeNode, dependencies *[]Compon
 	}
 }
 
+func collectDependencyTreeNodes(nodes []componentTreeNode, dependencies *[]ComponentDependency, projectID int64) {
+	for index, node := range nodes {
+		if index == 0 && isMavenRootNode(node) {
+			// The provider wraps Java dependencies in a synthetic first node.
+			for _, child := range node.ChildComponentTree {
+				collectComponentDependencies(child, dependencies, projectID)
+			}
+			continue
+		}
+		collectComponentDependencies(node, dependencies, projectID)
+	}
+}
+
 func fetchProjectDependencyTree(ctx context.Context, client *HTTPClient, projectID int64) ([]ComponentDependency, error) {
 	treePath := fmt.Sprintf("/api/resultTree/dependence/%d", projectID)
 	var treeResponse dependencyTreeResponse
@@ -410,9 +427,7 @@ func fetchProjectDependencyTree(ctx context.Context, client *HTTPClient, project
 	}
 
 	var allDependencies []ComponentDependency
-	for _, treeNode := range treeResponse.Data.TreeNodes {
-		collectComponentDependencies(treeNode, &allDependencies, projectID)
-	}
+	collectDependencyTreeNodes(treeResponse.Data.TreeNodes, &allDependencies, projectID)
 
 	return allDependencies, nil
 }

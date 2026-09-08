@@ -292,6 +292,26 @@ func TestSyncSubjects(t *testing.T) {
 	}
 }
 
+func TestCollectDependencyTreeNodesSkipsMavenRoot(t *testing.T) {
+	var dependencies []ComponentDependency
+	collectDependencyTreeNodes([]componentTreeNode{
+		{
+			Name: "maven",
+			Path: "maven",
+			ChildComponentTree: []componentTreeNode{
+				{Name: "pkg:maven/org.example/demo@1.0.0", Path: "maven > pkg:maven/org.example/demo@1.0.0"},
+			},
+		},
+	}, &dependencies, 42)
+
+	if len(dependencies) != 1 {
+		t.Fatalf("expected only the child component, got %d: %+v", len(dependencies), dependencies)
+	}
+	if dependencies[0].PURL != "pkg:maven/org.example/demo@1.0.0" {
+		t.Fatalf("unexpected child component: %+v", dependencies[0])
+	}
+}
+
 func TestSyncSubjectsFetchesEveryPageAndLogsEveryProject(t *testing.T) {
 	store, err := OpenStore(":memory:")
 	if err != nil {

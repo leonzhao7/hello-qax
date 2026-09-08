@@ -3,11 +3,13 @@ import { useNavigate, useParams } from "react-router-dom"
 import { motion } from "framer-motion"
 import { ArrowLeft, Boxes } from "lucide-react"
 import { Panel, PanelBody, PanelHeader } from "@/components/ui/panel"
+import { parsePurl } from "@/lib/purl"
 
 interface ComponentDependency {
   id: number
   project_id: number
-  purl: string
+  purl?: string
+  name?: string
   source: string
   path: string
   created_at: string
@@ -17,17 +19,6 @@ interface ProjectDetail {
   id: number
   name: string
   component_count?: number
-}
-
-function parsePurl(purl: string): { name: string; version: string } {
-  if (!purl) return { name: "--", version: "--" }
-  const withoutQualifiers = purl.split("?")[0]
-  const at = withoutQualifiers.lastIndexOf("@")
-  if (at <= 0) return { name: withoutQualifiers.replace(/^pkg:/, ""), version: "--" }
-  return {
-    name: withoutQualifiers.slice(0, at).replace(/^pkg:/, ""),
-    version: withoutQualifiers.slice(at + 1) || "--",
-  }
 }
 
 export default function ApplicationDetailPage() {
@@ -102,10 +93,11 @@ export default function ApplicationDetailPage() {
                 </div>
                 <div className="divide-y divide-line">
                   {dependencies.map((dep, index) => {
-                    const parsed = parsePurl(dep.purl)
+                    const componentPurl = dep.purl || dep.name
+                    const parsed = parsePurl(componentPurl)
                     return (
                       <motion.div
-                        key={`${dep.purl}-${index}`}
+                        key={`${componentPurl || "component"}-${index}`}
                         initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: 0.24, delay: Math.min(index, 12) * 0.015 }}
