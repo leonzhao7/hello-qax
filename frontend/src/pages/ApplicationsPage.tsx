@@ -1,23 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useSearchParams } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import { motion } from "framer-motion"
-import { AlertCircle, ArrowUpRight, Boxes, ChevronLeft, ChevronRight, Eye, RefreshCw, ScanLine, ScrollText, Server } from "lucide-react"
+import { AlertCircle, ChevronLeft, ChevronRight, Eye, RefreshCw, ScrollText } from "lucide-react"
 import { PageHeader } from "@/components/shared/PageHeader"
-import { Panel, PanelHeader, PanelBody } from "@/components/ui/panel"
+import { Panel, PanelBody } from "@/components/ui/panel"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Modal } from "@/components/ui/modal"
-import { RiskRing } from "@/components/shared/RiskRing"
-import { SeverityBadge } from "@/components/shared/SeverityBadge"
 import { useToast } from "@/components/ui/toast"
-import { componentById, vulnsOf, type Application } from "@/data/mock"
-import { cn, riskColor } from "@/lib/utils"
-
-const ENV_META: Record<Application["env"], { label: string; variant: "critical" | "medium" | "low" }> = {
-  production: { label: "生产环境", variant: "critical" },
-  staging: { label: "预发环境", variant: "medium" },
-  dev: { label: "开发环境", variant: "low" },
-}
+import { type Application } from "@/data/mock"
+import { cn } from "@/lib/utils"
 
 const HEALTH_META: Record<
   Application["health"],
@@ -155,150 +147,6 @@ function AppRow({ app, onOpen }: { app: Application; onOpen: () => void }) {
   )
 }
 
-interface ComponentDependency {
-  id: number
-  project_id: number
-  purl: string
-  source: string
-  path: string
-  created_at: string
-}
-
-function AppDetail({ app, onClose }: { app: Application | null; onClose: () => void }) {
-  const toast = useToast()
-  const health = app ? HEALTH_META[app.health] : null
-  const [dependencies, setDependencies] = useState<ComponentDependency[]>([])
-  const [loadingDeps, setLoadingDeps] = useState(false)
-
-  useEffect(() => {
-    if (!app) {
-      setDependencies([])
-      return
-    }
-
-    const fetchDependencies = async () => {
-      setLoadingDeps(true)
-      try {
-        const depsResponse = await fetch(`/api/projects/${app.id}/dependencies`)
-        if (depsResponse.ok) {
-          const deps = await depsResponse.json()
-          setDependencies(Array.isArray(deps) ? deps : [])
-        } else {
-          setDependencies([])
-        }
-      } catch (error) {
-        console.error("Failed to fetch dependencies:", error)
-        setDependencies([])
-      } finally {
-        setLoadingDeps(false)
-      }
-    }
-
-    fetchDependencies()
-  }, [app])
-
-  return (
-    <Modal open={!!app} onOpenChange={(o) => !o && onClose()} className="max-w-3xl">
-      {app && health && (
-        <div className="max-h-[88vh] overflow-y-auto">
-          <div className="flex items-start justify-between gap-6 border-b border-line bg-surface-2/60 px-7 py-6 pr-10">
-            <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="font-mono text-xl font-bold text-foreground">{app.name}</h2>
-                <Badge variant={ENV_META[app.env].variant} dot>
-                  {ENV_META[app.env].label}
-                </Badge>
-                <Badge variant="neutral">
-                  <Server className="h-3 w-3" />
-                  {app.runtime}
-                </Badge>
-              </div>
-              <p className="mt-1.5 text-xs text-muted">
-                {app.nameZh} · {app.team} · SBOM 共 {app.componentCount} 个组件
-              </p>
-            </div>
-            <RiskRing
-              value={app.riskScore}
-              color={riskColor(app.riskScore)}
-              size={84}
-              thickness={6}
-              label="RISK"
-            />
-          </div>
-
-          <PanelBody className="px-7 py-6">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                { label: "健康状态", value: health.label, color: health.color },
-                { label: "严重漏洞", value: app.vulns.critical, color: "var(--critical)" },
-                { label: "高危漏洞", value: app.vulns.high, color: "var(--high)" },
-                { label: "中低危", value: app.vulns.medium + app.vulns.low, color: "var(--medium)" },
-              ].map((m) => (
-                <div key={m.label} className="rounded-md border border-line bg-surface-2/50 p-4">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-faint">{m.label}</p>
-                  <p className="mt-1.5 font-mono text-lg font-bold" style={{ color: m.color }}>
-                    {m.value}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-6">
-              <PanelHeader
-                title="组件依赖列表 · Component Dependencies"
-                icon={<Boxes className="h-3.5 w-3.5" />}
-                className="mb-3 rounded-md border px-4"
-              />
-              {loadingDeps ? (
-                <div className="py-8 text-center font-mono text-xs text-faint">正在加载依赖信息...</div>
-              ) : dependencies.length === 0 ? (
-                <div className="py-8 text-center font-mono text-xs text-faint">暂无依赖信息</div>
-              ) : (
-                <div className="space-y-2">
-                  {dependencies.map((dep, index) => (
-                    <div
-                      key={`${dep.purl}-${index}`}
-                      className="flex items-start gap-4 rounded-md border border-line bg-surface-2/40 px-4 py-3 transition-colors hover:border-line-strong"
-                    >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface font-mono text-xs font-bold text-accent">
-                        {dep.purl.charAt(0).toUpperCase()}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-mono text-xs font-semibold text-foreground">
-                          {dep.purl}
-                        </p>
-                        {dep.source && (
-                          <p className="mt-0.5 truncate text-[10px] text-muted">
-                            引入方: {dep.source}
-                          </p>
-                        )}
-                        {dep.path && (
-                          <p className="mt-0.5 truncate font-mono text-[10px] text-faint" title={dep.path}>
-                            {dep.path}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </PanelBody>
-
-          <div className="flex items-center justify-between gap-3 border-t border-line bg-surface-2/60 px-7 py-4">
-            <span className={cn("font-mono text-[11px] text-faint")}>{app.repo}</span>
-            <Button onClick={() => toast(`${app.name} 全量扫描已加入队列`)}>
-              <ScanLine className="h-3.5 w-3.5" />
-              发起全量扫描
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
-      )}
-    </Modal>
-  )
-}
-
 function SyncLogWindow({ open, onClose, logs, syncing }: { open: boolean; onClose: () => void; logs: SyncLogEntry[]; syncing: boolean }) {
   const endRef = useRef<HTMLDivElement>(null)
 
@@ -343,6 +191,7 @@ function SyncLogWindow({ open, onClose, logs, syncing }: { open: boolean; onClos
 
 export default function ApplicationsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
   const toast = useToast()
   const [applications, setApplications] = useState<Application[]>([])
   const [total, setTotal] = useState(0)
@@ -350,7 +199,6 @@ export default function ApplicationsPage() {
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState("")
-  const [active, setActive] = useState<Application | null>(null)
   const [syncLogs, setSyncLogs] = useState<SyncLogEntry[]>([])
   const [logOpen, setLogOpen] = useState(false)
   const loadSequence = useRef(0)
@@ -443,10 +291,10 @@ export default function ApplicationsPage() {
   useEffect(() => {
     if (focusId && !loading) {
       const a = applications.find((x) => x.id === focusId || x.name === focusId)
-      if (a) setActive(a)
       setSearchParams({}, { replace: true })
+      if (a) navigate(`/applications/${a.id}`)
     }
-  }, [focusId, loading, applications, setSearchParams])
+  }, [focusId, loading, applications, setSearchParams, navigate])
 
   return (
     <div>
@@ -506,7 +354,7 @@ export default function ApplicationsPage() {
             </div>
             <div className="divide-y divide-line">
               {applications.map((app) => (
-                <AppRow key={app.id} app={app} onOpen={() => setActive(app)} />
+                <AppRow key={app.id} app={app} onOpen={() => navigate(`/applications/${app.id}`)} />
               ))}
             </div>
           </div>
@@ -536,7 +384,6 @@ export default function ApplicationsPage() {
         </div>
       )}
 
-      <AppDetail app={active} onClose={() => setActive(null)} />
       <SyncLogWindow open={logOpen} onClose={() => setLogOpen(false)} logs={syncLogs} syncing={syncing} />
     </div>
   )

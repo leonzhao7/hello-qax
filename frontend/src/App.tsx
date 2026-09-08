@@ -6,6 +6,7 @@ import Dashboard from "@/pages/Dashboard"
 import ComponentsPage from "@/pages/ComponentsPage"
 import VulnerabilitiesPage from "@/pages/VulnerabilitiesPage"
 import ApplicationsPage from "@/pages/ApplicationsPage"
+import ApplicationDetailPage from "@/pages/ApplicationDetailPage"
 import NotFound from "@/pages/NotFound"
 import SettingsPage from "@/pages/SettingsPage"
 
@@ -20,6 +21,7 @@ export default function App() {
               <Route path="/components" element={<ComponentsPage />} />
               <Route path="/vulnerabilities" element={<VulnerabilitiesPage />} />
               <Route path="/applications" element={<ApplicationsPage />} />
+              <Route path="/applications/:id" element={<ApplicationDetailPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/404" element={<NotFound />} />
               <Route path="*" element={<Navigate to="/404" replace />} />
