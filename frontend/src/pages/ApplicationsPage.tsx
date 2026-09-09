@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { motion } from "framer-motion"
-import { AlertCircle, ChevronLeft, ChevronRight, Eye, RefreshCw, ScrollText } from "lucide-react"
+import { AlertCircle, Eye, RefreshCw, ScrollText, Trash2 } from "lucide-react"
 import { PageHeader } from "@/components/shared/PageHeader"
+import { Pagination } from "@/components/shared/Pagination"
 import { Panel, PanelBody } from "@/components/ui/panel"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Modal } from "@/components/ui/modal"
+import { SearchInput } from "@/components/ui/input"
 import { useToast } from "@/components/ui/toast"
 import { type Application } from "@/data/mock"
 import { cn } from "@/lib/utils"
@@ -83,19 +84,7 @@ function formatCreatedAt(value?: string) {
   return date.toLocaleString("zh-CN", { hour12: false }).replaceAll("/", "-")
 }
 
-function paginationItems(current: number, total: number): Array<number | string> {
-  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1)
-  const pages = Array.from(new Set([1, current - 1, current, current + 1, total].filter((value) => value >= 1 && value <= total))).sort((a, b) => a - b)
-  const result: Array<number | string> = []
-  pages.forEach((pageNumber, index) => {
-    const previous = pages[index - 1]
-    if (previous && pageNumber - previous > 1) result.push(`ellipsis-${previous}`)
-    result.push(pageNumber)
-  })
-  return result
-}
-
-function AppRow({ app, onOpen }: { app: Application; onOpen: () => void }) {
+function AppRow({ app, onOpen, onDelete }: { app: Application; onOpen: () => void; onDelete: () => void }) {
   const health = HEALTH_META[app.health]
 
   return (
@@ -104,7 +93,7 @@ function AppRow({ app, onOpen }: { app: Application; onOpen: () => void }) {
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32 }}
-      className="group grid w-full grid-cols-[minmax(180px,1.5fr)_minmax(140px,1fr)_90px_minmax(160px,1fr)_minmax(100px,0.7fr)_minmax(160px,1fr)_48px] items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-accent-soft/60"
+      className="group grid w-full grid-cols-[minmax(180px,1.5fr)_minmax(140px,1fr)_90px_minmax(160px,1fr)_minmax(100px,0.7fr)_minmax(160px,1fr)_84px] items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-accent-soft/60"
     >
       <div className="flex min-w-0 items-center gap-3">
         <span className="relative flex h-2.5 w-2.5 shrink-0">
@@ -132,17 +121,30 @@ function AppRow({ app, onOpen }: { app: Application; onOpen: () => void }) {
       <time dateTime={app.createdAt} className="tnum font-mono text-xs text-muted">
         {formatCreatedAt(app.createdAt)}
       </time>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation()
-          onOpen()
-        }}
-        className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-muted transition-colors hover:border-line-strong hover:bg-accent-soft hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        aria-label="查看详情"
-      >
-        <Eye className="h-4 w-4" />
-      </button>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onOpen()
+          }}
+          className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-muted transition-colors hover:border-line-strong hover:bg-accent-soft hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          aria-label="查看详情"
+        >
+          <Eye className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onDelete()
+          }}
+          className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-muted transition-colors hover:border-critical/50 hover:bg-critical/10 hover:text-critical focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-critical"
+          aria-label="删除项目"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
     </motion.div>
   )
 }
@@ -195,24 +197,29 @@ export default function ApplicationsPage() {
   const toast = useToast()
   const [applications, setApplications] = useState<Application[]>([])
   const [total, setTotal] = useState(0)
+  const [query, setQuery] = useState("")
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState("")
+  const [deleting, setDeleting] = useState<Application | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const [syncLogs, setSyncLogs] = useState<SyncLogEntry[]>([])
   const [logOpen, setLogOpen] = useState(false)
   const loadSequence = useRef(0)
 
   const loadApplications = useCallback(async (requestedPage: number) => {
     const requestID = ++loadSequence.current
-    const response = await fetch(`/api/projects?view=summary&limit=${APPLICATION_PAGE_SIZE}&offset=${(requestedPage - 1) * APPLICATION_PAGE_SIZE}`)
+    const search = query.trim()
+    const queryParam = search ? `&q=${encodeURIComponent(search)}` : ""
+    const response = await fetch(`/api/projects?view=summary&limit=${APPLICATION_PAGE_SIZE}&offset=${(requestedPage - 1) * APPLICATION_PAGE_SIZE}${queryParam}`)
     const body = (await response.json().catch(() => ({}))) as ProjectPageResponse & { error?: string }
     if (requestID !== loadSequence.current) return
     if (!response.ok) throw new Error(body.error || "无法读取应用列表")
     const items = Array.isArray(body.items) ? body.items : []
     setApplications(items.map(projectToApplication))
     setTotal(typeof body.total === "number" ? body.total : items.length)
-  }, [])
+  }, [query])
 
   useEffect(() => {
     let mounted = true
@@ -280,6 +287,26 @@ export default function ApplicationsPage() {
     }
   }
 
+  const deleteApplication = async () => {
+    if (!deleting) return
+    setDeletingId(deleting.id)
+    setError("")
+    try {
+      const response = await fetch(`/api/projects/${deleting.id}`, { method: "DELETE" })
+      const body = (await response.json().catch(() => ({}))) as { error?: string }
+      if (!response.ok) throw new Error(body.error || "删除项目失败")
+      setDeleting(null)
+      const nextPage = applications.length === 1 && page > 1 ? page - 1 : page
+      setPage(nextPage)
+      await loadApplications(nextPage)
+      toast("项目及其依赖关系已删除", "info")
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : "删除项目失败")
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
   const pageCount = Math.max(1, Math.ceil(total / APPLICATION_PAGE_SIZE))
   const safePage = Math.min(page, pageCount)
 
@@ -299,27 +326,7 @@ export default function ApplicationsPage() {
   return (
     <div>
       <PageHeader
-        kicker="Application Fleet"
-        title="应用防线"
-        description="以应用为中心收敛风险：SBOM 快照、依赖健康与逐次扫描记录构成防线档案。"
-        index="04"
-        actions={
-          <>
-            <Badge variant="neutral" className="h-9 rounded-md px-4 text-xs">
-              {loading ? "读取中..." : `${total} 个应用`}
-            </Badge>
-            {syncLogs.length > 0 && (
-              <Button type="button" variant="ghost" onClick={() => setLogOpen(true)}>
-                <ScrollText className="h-3.5 w-3.5" />
-                日志
-              </Button>
-            )}
-            <Button type="button" variant="outline" onClick={syncApplications} disabled={loading || syncing}>
-              <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} />
-              {syncing ? "同步中" : "同步"}
-            </Button>
-          </>
-        }
+        title="项目列表"
       />
 
       {error && (
@@ -329,6 +336,29 @@ export default function ApplicationsPage() {
         </div>
       )}
 
+      <div className="mb-5 flex flex-wrap items-center gap-2.5">
+        <SearchInput
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setPage(1)
+          }}
+          placeholder="搜索应用名称、标识或描述..."
+          className="w-[320px]"
+          aria-label="搜索应用"
+        />
+        <Button type="button" variant="outline" onClick={syncApplications} disabled={loading || syncing}>
+          <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} />
+          {syncing ? "同步中" : "同步"}
+        </Button>
+        {syncLogs.length > 0 && (
+          <Button type="button" variant="ghost" onClick={() => setLogOpen(true)}>
+            <ScrollText className="h-3.5 w-3.5" />
+            日志
+          </Button>
+        )}
+      </div>
+
       {loading ? (
         <Panel>
           <PanelBody className="py-16 text-center font-mono text-xs text-faint">正在读取应用列表...</PanelBody>
@@ -336,55 +366,50 @@ export default function ApplicationsPage() {
       ) : total === 0 ? (
         <Panel>
           <PanelBody className="py-16 text-center">
-            <p className="font-mono text-sm text-foreground">暂无应用数据</p>
-            <p className="mt-2 text-xs text-faint">点击右上角“同步”从第三方服务器获取项目。</p>
+            <p className="font-mono text-sm text-foreground">{query.trim() ? "未匹配到应用" : "暂无应用数据"}</p>
+            <p className="mt-2 text-xs text-faint">{query.trim() ? "尝试更换搜索关键词。" : "点击右上角“同步”从第三方服务器获取项目。"}</p>
           </PanelBody>
         </Panel>
       ) : (
         <Panel className="overflow-x-auto">
           <div className="min-w-[1080px]">
-            <div className="grid grid-cols-[minmax(180px,1.5fr)_minmax(140px,1fr)_90px_minmax(160px,1fr)_minmax(100px,0.7fr)_minmax(160px,1fr)_48px] gap-4 border-b border-line px-5 py-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
+            <div className="grid grid-cols-[minmax(180px,1.5fr)_minmax(140px,1fr)_90px_minmax(160px,1fr)_minmax(100px,0.7fr)_minmax(160px,1fr)_84px] gap-4 border-b border-line px-5 py-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
               <span>项目</span>
               <span>代码</span>
               <span>组件数量</span>
               <span>最后任务时间</span>
               <span>创建者</span>
               <span>创建时间</span>
-              <span>操作</span>
+              <span />
             </div>
             <div className="divide-y divide-line">
               {applications.map((app) => (
-                <AppRow key={app.id} app={app} onOpen={() => navigate(`/applications/${app.id}`)} />
+                <AppRow key={app.id} app={app} onOpen={() => navigate(`/applications/${app.id}`)} onDelete={() => setDeleting(app)} />
               ))}
             </div>
           </div>
         </Panel>
       )}
 
-      {total > 0 && (
-        <div className="mt-5 flex items-center justify-center gap-1.5">
-          <Button variant="ghost" size="icon" disabled={safePage <= 1 || loading} onClick={() => setPage(safePage - 1)} aria-label="上一页">
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          {paginationItems(safePage, pageCount).map((item) => typeof item === "number" ? (
-              <button
-                type="button"
-                key={item}
-                onClick={() => setPage(item)}
-                className={`tnum h-9 w-9 cursor-pointer rounded-md font-mono text-xs transition-colors ${item === safePage ? "bg-accent font-bold text-accent-ink" : "text-muted hover:bg-foreground/5 hover:text-foreground"}`}
-              >
-                {item}
-              </button>
-            ) : (
-              <span key={item} className="flex h-9 w-7 items-center justify-center font-mono text-xs text-faint">...</span>
-            ))}
-          <Button variant="ghost" size="icon" disabled={safePage >= pageCount || loading} onClick={() => setPage(safePage + 1)} aria-label="下一页">
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      )}
+      {total > 0 && <Pagination page={safePage} pageCount={pageCount} total={total} onPageChange={setPage} disabled={loading} />}
 
       <SyncLogWindow open={logOpen} onClose={() => setLogOpen(false)} logs={syncLogs} syncing={syncing} />
+
+      <Modal open={!!deleting} onOpenChange={(open) => !open && !deletingId && setDeleting(null)} className="max-w-md">
+        <div className="px-6 py-6 pr-12">
+          <h2 className="font-mono text-sm font-bold text-foreground">删除项目</h2>
+          <p className="mt-3 text-sm leading-relaxed text-muted">
+            确定删除项目「{deleting?.name}」吗？项目任务、组件关联和依赖明细都会被删除，共享组件资产不会删除。
+          </p>
+          <div className="mt-6 flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setDeleting(null)} disabled={!!deletingId}>取消</Button>
+            <Button type="button" variant="danger" onClick={() => void deleteApplication()} disabled={!!deletingId}>
+              <Trash2 className="h-3.5 w-3.5" />
+              {deletingId ? "删除中" : "确认删除"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

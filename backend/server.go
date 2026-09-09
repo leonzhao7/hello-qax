@@ -72,7 +72,7 @@ func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Cookie")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -414,6 +414,7 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, p)
 }
+
 // projectOrSub routes /api/projects/{id} and /api/projects/{id}/dependencies.
 func (s *Server) projectOrSub(w http.ResponseWriter, r *http.Request) {
 	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/projects/"), "/")
@@ -448,13 +449,26 @@ func (s *Server) projectDependencies(w http.ResponseWriter, r *http.Request, idS
 }
 
 func (s *Server) project(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, 405, errors.New("method not allowed"))
-		return
-	}
 	id, err := parseID(r.URL.Path, "/api/projects/")
 	if err != nil {
 		writeError(w, 400, errors.New("invalid id"))
+		return
+	}
+	if r.Method == http.MethodDelete {
+		deleted, err := s.Store.DeleteProject(id)
+		if err != nil {
+			writeError(w, 500, err)
+			return
+		}
+		if !deleted {
+			writeError(w, 404, errors.New("not found"))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeError(w, 405, errors.New("method not allowed"))
 		return
 	}
 	p, err := s.Store.GetProject(id)

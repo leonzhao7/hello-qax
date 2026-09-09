@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { motion } from "framer-motion"
-import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
+import { Pagination } from "@/components/shared/Pagination"
 import { Panel, PanelBody } from "@/components/ui/panel"
-import { Button } from "@/components/ui/button"
 import { SearchInput } from "@/components/ui/input"
 import { parsePurl } from "@/lib/purl"
 
@@ -107,9 +107,6 @@ export default function ApplicationDetailPage() {
             className="w-[280px]"
             aria-label="搜索组件名称"
           />
-          <span className="ml-auto font-mono text-[11px] text-faint">
-            {filteredDependencies.length} 条结果
-          </span>
         </div>
       )}
 
@@ -164,39 +161,8 @@ export default function ApplicationDetailPage() {
         </PanelBody>
       </Panel>
 
-      {filteredDependencies.length > 0 && pageCount > 1 && (
-        <div className="mt-5 flex items-center justify-center gap-1.5">
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={safePage <= 1}
-            onClick={() => setPage(safePage - 1)}
-            aria-label="上一页"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          {Array.from({ length: pageCount }, (_, index) => index + 1).map((pageNumber) => (
-            <button
-              type="button"
-              key={pageNumber}
-              onClick={() => setPage(pageNumber)}
-              className={`tnum h-9 w-9 cursor-pointer rounded-md font-mono text-xs transition-colors ${pageNumber === safePage ? "bg-accent font-bold text-accent-ink" : "text-muted hover:bg-foreground/5 hover:text-foreground"}`}
-              aria-label={`第 ${pageNumber} 页`}
-              aria-current={pageNumber === safePage ? "page" : undefined}
-            >
-              {pageNumber}
-            </button>
-          ))}
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={safePage >= pageCount}
-            onClick={() => setPage(safePage + 1)}
-            aria-label="下一页"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
+      {filteredDependencies.length > 0 && (
+        <Pagination page={safePage} pageCount={pageCount} total={filteredDependencies.length} onPageChange={setPage} disabled={loading} />
       )}
     </div>
   )

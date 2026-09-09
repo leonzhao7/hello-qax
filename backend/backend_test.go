@@ -570,3 +570,64 @@ func TestServerRoutes(t *testing.T) {
 		t.Fatalf("linked component summary response: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestDeleteProjectCascadesRelations(t *testing.T) {
+	store, err := OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	tx, err := store.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectID, err := store.UpsertProject(tx, Project{Provider: "default", ExternalID: "delete-project", Name: "delete-project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	componentID, err := store.UpsertComponent(tx, Component{Provider: "default", ExternalID: "delete-component", Name: "delete-component", Ecosystem: "java", Version: "1.0.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(`INSERT INTO project_components(project_id,component_id) VALUES(?,?)`, projectID, componentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(`INSERT INTO project_tasks(project_id,task_id) VALUES(?,?)`, projectID, 11); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.ReplaceProjectDependencies(tx, projectID, []ComponentDependency{{PURL: "pkg:maven/org.example/demo@1.0.0", Path: "demo"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	recorder := httptest.NewRecorder()
+	NewServer(store).Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/projects/%d", projectID), nil))
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("delete project status: %d body=%s", recorder.Code, recorder.Body.String())
+	}
+
+	for table, column := range map[string]string{
+		"projects":                       "id",
+		"project_components":             "project_id",
+		"project_tasks":                  "project_id",
+		"project_component_dependencies": "project_id",
+	} {
+		var count int
+		if err := store.DB.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s=?", table, column), projectID).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 0 {
+			t.Fatalf("expected %s rows to be deleted, got %d", table, count)
+		}
+	}
+	var componentCount int
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM components WHERE id=?`, componentID).Scan(&componentCount); err != nil {
+		t.Fatal(err)
+	}
+	if componentCount != 1 {
+		t.Fatalf("shared component should remain after project deletion, got %d", componentCount)
+	}
+}

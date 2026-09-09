@@ -251,3 +251,12 @@ func (s *Store) ReplaceProjectDependencies(tx *sql.Tx, projectID int64, dependen
 	}
 	return nil
 }
+
+func (s *Store) DeleteProject(id int64) (bool, error) {
+	result, err := s.DB.Exec(`DELETE FROM projects WHERE id=?`, id)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	return count > 0, err
+}

@@ -7,7 +7,7 @@ export const NAV_ITEMS = [
   { to: "/", label: "总览", en: "Overview", icon: LayoutDashboard },
   { to: "/components", label: "组件库", en: "Components", icon: Boxes },
   { to: "/vulnerabilities", label: "漏洞库", en: "Vulnerabilities", icon: ShieldAlert, badge: SEVERITY_DIST[0].count },
-  { to: "/applications", label: "应用管理", en: "Applications", icon: AppWindow },
+  { to: "/applications", label: "项目管理", en: "Applications", icon: AppWindow },
   { to: "/settings", label: "系统配置", en: "Settings", icon: Settings },
 ]
 

@@ -10,7 +10,7 @@ export function PageHeader({
   actions,
   className,
 }: {
-  kicker: string
+  kicker?: string
   title: string
   description?: string
   index?: string
@@ -32,13 +32,15 @@ export function PageHeader({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
       >
-        <div className="flex items-center gap-2.5">
-          <span className="h-2 w-2 bg-accent" aria-hidden />
-          <span className="font-mono text-[11px] font-medium uppercase tracking-[0.28em] text-muted">
-            {kicker}
-          </span>
-        </div>
-        <div className="mt-3 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+        {kicker && (
+          <div className="flex items-center gap-2.5">
+            <span className="h-2 w-2 bg-accent" aria-hidden />
+            <span className="font-mono text-[11px] font-medium uppercase tracking-[0.28em] text-muted">
+              {kicker}
+            </span>
+          </div>
+        )}
+        <div className={cn("flex flex-wrap items-end justify-between gap-x-8 gap-y-4", kicker && "mt-3")}>
           <div>
             <h1 className="font-display text-4xl font-bold tracking-mega text-foreground md:text-[44px] md:leading-[1.05]">
               {title}
