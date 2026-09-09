@@ -359,19 +359,61 @@ type componentTreeNode struct {
 	ChildComponentTree []componentTreeNode `json:"childComponentTree"`
 }
 
-type dependencyTreeNode struct {
-	Type      string              `json:"type"`
-	Path      string              `json:"path"`
-	Name      string              `json:"name"`
-	ParentID  string              `json:"parentId"`
-	IsLeaf    bool                `json:"isLeaf"`
-	TreeNodes []componentTreeNode `json:"treeNodes"`
+type dependencyTreeData struct {
+	TreeNodes []componentTreeNode
+}
+
+// UnmarshalJSON accepts both provider response shapes observed for the
+// dependency-tree endpoint: data.treeNodes as an object and data as an array
+// of root nodes.
+func (d *dependencyTreeData) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		d.TreeNodes = nil
+		return nil
+	}
+
+	if strings.HasPrefix(trimmed, "[") {
+		var items []json.RawMessage
+		if err := json.Unmarshal(data, &items); err != nil {
+			return err
+		}
+		d.TreeNodes = nil
+		for _, item := range items {
+			var object struct {
+				TreeNodes []componentTreeNode `json:"treeNodes"`
+			}
+			if err := json.Unmarshal(item, &object); err != nil {
+				return err
+			}
+			if object.TreeNodes != nil {
+				d.TreeNodes = append(d.TreeNodes, object.TreeNodes...)
+				continue
+			}
+
+			var node componentTreeNode
+			if err := json.Unmarshal(item, &node); err != nil {
+				return err
+			}
+			d.TreeNodes = append(d.TreeNodes, node)
+		}
+		return nil
+	}
+
+	var object struct {
+		TreeNodes []componentTreeNode `json:"treeNodes"`
+	}
+	if err := json.Unmarshal(data, &object); err != nil {
+		return err
+	}
+	d.TreeNodes = object.TreeNodes
+	return nil
 }
 
 type dependencyTreeResponse struct {
 	Code    int                `json:"code"`
 	Message string             `json:"message"`
-	Data    dependencyTreeNode `json:"data"`
+	Data    dependencyTreeData `json:"data"`
 }
 
 func extractIntroducedBy(path string) string {

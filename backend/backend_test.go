@@ -347,6 +347,38 @@ func TestCollectDependencyTreeNodesSkipsMavenRoot(t *testing.T) {
 	}
 }
 
+func TestDependencyTreeResponseAcceptsArrayData(t *testing.T) {
+	var response dependencyTreeResponse
+	err := json.Unmarshal([]byte(`{"code":1,"message":"SUCCESS","data":[{"name":"maven","path":"maven","childComponentTree":[{"name":"pkg:maven/org.example/demo@1.0.0","path":"maven > pkg:maven/org.example/demo@1.0.0"}]}]}`), &response)
+	if err != nil {
+		t.Fatalf("decode array dependency tree: %v", err)
+	}
+
+	var dependencies []ComponentDependency
+	collectDependencyTreeNodes(response.Data.TreeNodes, &dependencies, 741)
+	if len(dependencies) != 1 || dependencies[0].PURL != "pkg:maven/org.example/demo@1.0.0" {
+		t.Fatalf("unexpected dependencies from array response: %+v", dependencies)
+	}
+}
+
+func TestDependencyTreeResponseAcceptsArrayOfContainers(t *testing.T) {
+	var response dependencyTreeResponse
+	err := json.Unmarshal([]byte(`{"code":1,"message":"SUCCESS","data":[{"treeNodes":[{"name":"pkg:maven/org.example/demo@1.0.0","path":"maven > pkg:maven/org.example/demo@1.0.0"}]}]}`), &response)
+	if err != nil {
+		t.Fatalf("decode dependency tree container array: %v", err)
+	}
+	if len(response.Data.TreeNodes) != 1 || response.Data.TreeNodes[0].Name != "pkg:maven/org.example/demo@1.0.0" {
+		t.Fatalf("unexpected nodes from container array: %+v", response.Data.TreeNodes)
+	}
+
+	if err := json.Unmarshal([]byte(`{"code":1,"message":"SUCCESS","data":[]}`), &response); err != nil {
+		t.Fatalf("decode empty dependency tree array: %v", err)
+	}
+	if len(response.Data.TreeNodes) != 0 {
+		t.Fatalf("expected no nodes from empty array, got %+v", response.Data.TreeNodes)
+	}
+}
+
 func TestSyncSubjectsFetchesEveryPageAndLogsEveryProject(t *testing.T) {
 	store, err := OpenStore(":memory:")
 	if err != nil {
