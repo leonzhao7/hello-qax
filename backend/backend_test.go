@@ -292,6 +292,41 @@ func TestSyncSubjects(t *testing.T) {
 	}
 }
 
+func TestReplaceProjectDependenciesIgnoresDuplicates(t *testing.T) {
+	store, err := OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	tx, err := store.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectID, err := store.UpsertProject(tx, Project{Provider: "test", ExternalID: "duplicate-project", Name: "duplicate-project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dependencies := []ComponentDependency{
+		{PURL: "pkg:maven/org.example/demo@1.0.0", Source: "pom.xml", Path: "demo"},
+		{PURL: "pkg:maven/org.example/demo@1.0.0", Source: "dependency-tree", Path: "demo"},
+	}
+	if err := store.ReplaceProjectDependencies(tx, projectID, dependencies); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	var count int
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM project_component_dependencies WHERE project_id=?`, projectID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("expected duplicate dependencies to be ignored, got %d", count)
+	}
+}
+
 func TestCollectDependencyTreeNodesSkipsMavenRoot(t *testing.T) {
 	var dependencies []ComponentDependency
 	collectDependencyTreeNodes([]componentTreeNode{

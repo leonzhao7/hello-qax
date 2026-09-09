@@ -241,7 +241,10 @@ func (s *Store) ReplaceProjectDependencies(tx *sql.Tx, projectID int64, dependen
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	for _, dep := range dependencies {
-		if _, err := tx.Exec(`INSERT INTO project_component_dependencies(project_id,purl,source,path,created_at) VALUES(?,?,?,?,?)`,
+		// A provider can return the same dependency from both the file list and
+		// dependency tree. The table key is intentionally unique, so make the
+		// replacement idempotent instead of failing the whole sync.
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO project_component_dependencies(project_id,purl,source,path,created_at) VALUES(?,?,?,?,?)`,
 			projectID, dep.PURL, dep.Source, dep.Path, now); err != nil {
 			return err
 		}

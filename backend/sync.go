@@ -354,6 +354,8 @@ type componentTreeNode struct {
 	ParentID           string              `json:"parentId"`
 	IsLeaf             bool                `json:"isLeaf"`
 	Type               string              `json:"type"`
+	Left               int                 `json:"left"`
+	Right              int                 `json:"right"`
 	ChildComponentTree []componentTreeNode `json:"childComponentTree"`
 }
 
