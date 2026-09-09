@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { motion } from "framer-motion"
-import { ArrowLeft, Boxes } from "lucide-react"
-import { Panel, PanelBody, PanelHeader } from "@/components/ui/panel"
+import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react"
+import { Panel, PanelBody } from "@/components/ui/panel"
+import { Button } from "@/components/ui/button"
+import { SearchInput } from "@/components/ui/input"
 import { parsePurl } from "@/lib/purl"
+
+const PAGE_SIZE = 15
 
 interface ComponentDependency {
   id: number
@@ -26,14 +30,31 @@ export default function ApplicationDetailPage() {
   const navigate = useNavigate()
   const [project, setProject] = useState<ProjectDetail | null>(null)
   const [dependencies, setDependencies] = useState<ComponentDependency[]>([])
+  const [query, setQuery] = useState("")
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
+
+  const filteredDependencies = useMemo(() => {
+    const normalized = query.trim().toLowerCase()
+    if (!normalized) return dependencies
+    return dependencies.filter((dependency) => {
+      const parsed = parsePurl(dependency.purl || dependency.name)
+      return parsed.name.toLowerCase().includes(normalized)
+    })
+  }, [dependencies, query])
+
+  const pageCount = Math.max(1, Math.ceil(filteredDependencies.length / PAGE_SIZE))
+  const safePage = Math.min(page, pageCount)
+  const pageItems = filteredDependencies.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
   useEffect(() => {
     if (!id) return
     let mounted = true
     setLoading(true)
     setError("")
+    setQuery("")
+    setPage(1)
 
     Promise.all([
       fetch(`/api/projects/${id}`).then((response) => (response.ok ? response.json() : null)),
@@ -64,7 +85,6 @@ export default function ApplicationDetailPage() {
           <ArrowLeft className="h-4 w-4" />
         </button>
         <div className="min-w-0">
-          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-faint">Application Detail</p>
           <h1 className="truncate font-mono text-xl font-bold text-foreground">
             {loading ? "读取中..." : project?.name || `#${id}`}
           </h1>
@@ -75,13 +95,32 @@ export default function ApplicationDetailPage() {
         <div className="mb-4 rounded-md border border-critical/30 bg-critical/10 px-4 py-3 text-sm text-critical">{error}</div>
       )}
 
+      {!loading && dependencies.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2.5">
+          <SearchInput
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setPage(1)
+            }}
+            placeholder="搜索组件名称..."
+            className="w-[280px]"
+            aria-label="搜索组件名称"
+          />
+          <span className="ml-auto font-mono text-[11px] text-faint">
+            {filteredDependencies.length} 条结果
+          </span>
+        </div>
+      )}
+
       <Panel>
-        <PanelHeader title="组件依赖列表 · Component Dependencies" icon={<Boxes className="h-3.5 w-3.5" />} />
         <PanelBody className="p-0">
           {loading ? (
             <div className="py-16 text-center font-mono text-xs text-faint">正在加载依赖信息...</div>
           ) : dependencies.length === 0 ? (
             <div className="py-16 text-center font-mono text-xs text-faint">暂无依赖信息</div>
+          ) : filteredDependencies.length === 0 ? (
+            <div className="py-16 text-center font-mono text-xs text-faint">未匹配到组件</div>
           ) : (
             <div className="overflow-x-auto">
               <div className="min-w-[900px]">
@@ -92,7 +131,7 @@ export default function ApplicationDetailPage() {
                   <span>依赖路径</span>
                 </div>
                 <div className="divide-y divide-line">
-                  {dependencies.map((dep, index) => {
+                  {pageItems.map((dep, index) => {
                     const componentPurl = dep.purl || dep.name
                     const parsed = parsePurl(componentPurl)
                     return (
@@ -124,6 +163,41 @@ export default function ApplicationDetailPage() {
           )}
         </PanelBody>
       </Panel>
+
+      {filteredDependencies.length > 0 && pageCount > 1 && (
+        <div className="mt-5 flex items-center justify-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={safePage <= 1}
+            onClick={() => setPage(safePage - 1)}
+            aria-label="上一页"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          {Array.from({ length: pageCount }, (_, index) => index + 1).map((pageNumber) => (
+            <button
+              type="button"
+              key={pageNumber}
+              onClick={() => setPage(pageNumber)}
+              className={`tnum h-9 w-9 cursor-pointer rounded-md font-mono text-xs transition-colors ${pageNumber === safePage ? "bg-accent font-bold text-accent-ink" : "text-muted hover:bg-foreground/5 hover:text-foreground"}`}
+              aria-label={`第 ${pageNumber} 页`}
+              aria-current={pageNumber === safePage ? "page" : undefined}
+            >
+              {pageNumber}
+            </button>
+          ))}
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={safePage >= pageCount}
+            onClick={() => setPage(safePage + 1)}
+            aria-label="下一页"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
